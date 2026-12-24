@@ -1,0 +1,28 @@
+.svsport{box-sizing:border-box;width:100%;height:90vh;overflow:auto;scrollbar-width:none;background:#090d13;color:#f7f9fc;padding:0 3.6vw 4vw;font-size:1.26vw;line-height:1.28;position:relative}
+.svsport *{box-sizing:border-box}.svsport::-webkit-scrollbar{display:none}
+.svsport .ssp-hero{margin:0 -3.6vw;padding:1.8em 3.6vw 1.2em;min-height:12.75em;display:flex;align-items:center;gap:2.5em;background:linear-gradient(0deg,#090d13,transparent 48%),radial-gradient(ellipse at 79% 28%,#354656,transparent 58%),#0b1019}
+.svsport .ssp-copy{flex:1;min-width:0}.svsport .ssp-kicker{color:#ffd054;font-weight:750;font-size:.79em;letter-spacing:.12em;text-transform:uppercase}
+.svsport .ssp-title{font-size:2.72em;font-weight:780;line-height:1.09;letter-spacing:-.035em;margin:.35em 0 .24em;white-space:normal;overflow-wrap:anywhere}
+.svsport .ssp-line{color:#c7cfda;margin:.48em 0 .85em;font-size:.96em}.svsport .ssp-actions,.svsport .ssp-filters,.svsport .ssp-tabs{display:flex;gap:.5em;flex-wrap:wrap;align-items:center}
+.svsport .ssp-btn{background:#2e3743de;color:#f4f7fc;font-size:.98em;font-weight:600;padding:.55em 1.04em;border-radius:.68em;cursor:pointer;min-height:2.53em;display:flex;align-items:center}
+.svsport .ssp-btn.ssp-primary{background:#ffd054;color:#11151b;font-weight:720}.svsport .ssp-filter.ssp-on{color:#ffd054;background:#39424e;box-shadow:inset 0 0 0 1px #ffd05455}
+.svsport .ssp-btn.focus,.svsport .ssp-btn:hover,.svsport .ssp-tab.focus,.svsport .ssp-tab:hover{background:#fff;color:#090d13}
+.svsport .ssp-hero-match{width:39%;flex-shrink:0;text-align:center}.svsport .ssp-matchup{display:flex;justify-content:center;align-items:center;gap:.55em;min-width:0}
+.svsport .ssp-emblem{width:2.45em;height:2.45em;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:800;border-radius:.55em;letter-spacing:-.05em;color:#fff;font-size:1.1em}
+.svsport .ssp-score{font-weight:760;color:#ffd054;letter-spacing:-.045em;white-space:nowrap;font-size:1.72em}
+.svsport .ssp-hero-match .ssp-emblem{width:3.1em;height:3.1em;font-size:1.4em;border-radius:.8em}.svsport .ssp-hero-match .ssp-score{font-size:2.65em}.svsport .ssp-hero-match .ssp-caption{margin-top:1em;color:#c7cfda;font-size:.86em}
+.svsport .ssp-filters{margin:.25em 0 .8em}.svsport .ssp-tabs{border-bottom:1px solid #b2c1db2b;margin-bottom:.7em}
+.svsport .ssp-tab{position:relative;font-size:1.06em;font-weight:600;color:#9aa8b9;padding:.57em .8em .7em;border-radius:.45em .45em 0 0;cursor:pointer}.svsport .ssp-tab.ssp-on{color:#ffd054}.svsport .ssp-tab.ssp-on.focus{color:#090d13}
+.svsport .ssp-tab.ssp-on:after{position:absolute;content:"";height:.15em;left:.45em;right:.45em;bottom:0;background:#ffd054;border-radius:.15em}
+.svsport .ssp-count{margin-left:auto;color:#aebacc;font-size:.89em}.svsport .ssp-note{color:#a7b4c6;font-size:.85em;margin:0 0 .7em}
+.svsport .ssp-grid{display:flex;flex-wrap:wrap;margin:0 -.55em;align-items:flex-start}.svsport .ssp-tile{width:25%;padding:.55em;cursor:pointer;min-width:0}
+.svsport .ssp-cut{position:relative;aspect-ratio:16/9;border-radius:.65em;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:6.5em;background:radial-gradient(ellipse at 25% 5%,#3d5067,transparent 75%),linear-gradient(150deg,#233748,#111721)}
+.svsport .ssp-tile.focus .ssp-cut,.svsport .ssp-tile:hover .ssp-cut{box-shadow:0 0 0 .19em #fff;transform:scale(1.018);z-index:1}.svsport .ssp-tile.focus{background:none;color:#fff}
+.svsport .ssp-chip,.svsport .ssp-sport{position:absolute;top:.62em;font-size:.73em;background:#090d13b8;color:white;padding:.28em .53em;font-weight:700;border-radius:.32em;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.svsport .ssp-chip{left:.7em}.svsport .ssp-sport{right:.7em}.svsport .ssp-chip.ssp-live{background:#b8202d}
+.svsport .ssp-cut .ssp-caption{position:absolute;bottom:.65em;left:.7em;right:.7em;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c3cfdb;font-size:.77em}
+.svsport .ssp-name{margin-top:.64em;font-size:1.05em;font-weight:650;line-height:1.22;overflow-wrap:anywhere}.svsport .ssp-meta{margin-top:.19em;font-size:.86em;color:#a7b4c6;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.svsport .ssp-empty{padding:1.8em;color:#a7b4c6}.svsport .ssp-detail{position:fixed;right:0;top:0;bottom:0;z-index:100;background:#262a30;color:white;padding:2em;width:36%;box-shadow:-100vw 0 0 100vw #0008;overflow:auto}
+.svsport .ssp-detail h2{font-size:1.8em;line-height:1.14;font-weight:400;margin:0 0 .8em}.svsport .ssp-detail p{color:#bfc9d6;line-height:1.4}.svsport .ssp-detail .ssp-btn{margin:.5em 0}
+@media(max-aspect-ratio:6/5){.svsport{font-size:2.2vw;padding-bottom:10vw}.svsport .ssp-tile{width:50%}.svsport .ssp-detail{width:75%}.svsport .ssp-hero-match{width:35%}.svsport .ssp-hero{gap:1em}}
+@media(max-width:650px) and (orientation:portrait){.svsport{font-size:3.65vw}.svsport .ssp-title{font-size:1.84em}.svsport .ssp-hero-match{display:none}.svsport .ssp-detail{width:95%}.svsport .ssp-score{font-size:1.5em}.svsport .ssp-emblem{width:2em;height:2em}}
