@@ -50,6 +50,14 @@ function run(mode,t,scenario){
     if(scenario==='exit'){
       app.back();first.ok(direct);assert.equal(played.length,0);return;
     }
+    if(scenario==='player401'||scenario==='playerAuth'){
+      if(scenario==='player401')first.fail(401);
+      else first.ok('<div class="player-message">Для перегляду увійдіть в обліковий запис</div>');
+      assert.match(app.menu.title,/Потрібна авторизація/);
+      assert(app.menu.items.some(x=>x.title==='Відкрити UAFlix'));
+      assert(!app.menu.items.some(x=>x.title.includes('Вбудований')));
+      assert.equal(played.length,0);assert.equal(pending.length,1);return;
+    }
     if(scenario==='denied'||scenario==='unsupported'||scenario==='trailer'){
       if(scenario==='denied')first.fail(403);
       else if(scenario==='unsupported')first.ok('<iframe src="https://example.org/watch"></iframe>');
@@ -82,7 +90,7 @@ function run(mode,t,scenario){
 assert.equal(wild.players.length,2);
 for(const mode of ['web','android']){
   for(const t of movies)check(mode,'movie '+t.tmdb,()=>run(mode,t,'quality'));
-  for(const scenario of ['instant','denied','unsupported','trailer','exit','stop','hls']){
+  for(const scenario of ['instant','denied','unsupported','trailer','exit','stop','hls','player401','playerAuth']){
     check(mode,'movie '+scenario,()=>run(mode,wild,scenario));
   }
 }
@@ -118,7 +126,7 @@ check('guard','movie identity and source preferences',()=>{
   } finally { w.close(); }
 });
 
-for(const mode of ['web','android'])for(const scenario of ['valid','remake','ambiguous','denied']){
+for(const mode of ['web','android'])for(const scenario of ['valid','remake','ambiguous','denied','locked','noMedia','navLogin']){
   check(mode,'catalogue '+scenario,()=>{
     const title='Тестова стрічка',href='/films/sample-film/';
     const entry='<a class="vi-img" href="'+href+'"><div class="vi-title">'+title+'</div></a>';
@@ -129,7 +137,8 @@ for(const mode of ['web','android'])for(const scenario of ['valid','remake','amb
         o.ok('<title>'+title+' (фільм '+(scenario==='remake'?'2001':'2025')+')</title>'+
           '<link rel="canonical" href="https://uafix.net'+href+'"><h1 id="ftitle">'+title+'</h1>'+
           '<div class="tabs-sel"><b class="tabs-link">Дивитись онлайн</b></div>'+
-          '<div class="tabs-b video-box"><iframe src="https://zetvideo.net/vod/1"></iframe></div>');
+          '<div class="tabs-b video-box">'+(scenario==='locked'?'Для перегляду потрібна реєстрація. Увійдіть до облікового запису.':scenario==='noMedia'?'Відео відсутнє':(scenario==='navLogin'?'Для перегляду реєстрація не потрібна. ':'')+'<iframe src="https://zetvideo.net/vod/1"></iframe>')+'</div>'+
+          (scenario==='navLogin'?'<nav>Увійти або зареєструватися</nav>':''));
         return true;
       }
     },{id:521241,title,release_date:'2025',media_type:'movie'});
@@ -138,8 +147,20 @@ for(const mode of ['web','android'])for(const scenario of ['valid','remake','amb
       app.open();
       assert.equal(app.calls.filter(x=>x.host==='zetvideo.net').length,0);
       assert.equal(app.calls.filter(x=>x.path===href).length,scenario==='ambiguous'?0:1);
-      assert.equal(app.$('.sv-film-option').length,scenario==='valid'?1:0);
-      if(scenario==='valid'){
+      assert.equal(app.$('.sv-film-option').length,['valid','navLogin'].includes(scenario)?1:0);
+      if(scenario==='locked'||scenario==='noMedia'){
+        assert.match(app.$('.sv-note').text(),/UAFlix.*1 з 1/);
+        if(scenario==='locked'){
+          assert.match(app.$('.sv-note').text(),/Потрібна авторизація/);
+          assert.equal(app.$('.sv-switch').text(),'Відкрити UAFlix');
+          assert.match(app.$('.sv-note').text(),/Сесія браузера не передається/);
+        }else{
+          assert.doesNotMatch(app.$('.sv-note').text(),/Потрібна авторизація/);
+          assert.equal(app.$('.sv-switch').text(),'Джерела й діагностика');
+        }
+        assert.equal(app.played.length,0);assert.equal(app.$('iframe').length,0);return;
+      }
+      if(['valid','navLogin'].includes(scenario)){
         app.enter('.sv-film-option');app.pending[0].ok(direct);app.pick('720');
         assert.equal(app.played[0].url,media+'low.mp4');
       }

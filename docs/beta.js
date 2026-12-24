@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.4 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.5 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.4';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.5';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -885,15 +885,38 @@
         return {link:'https://zetvideo.net/vod/'+id,label:i?'Версія із субтитрами':'Дивитися фільм'};
       }).filter(function(option){return isUaPlayer(option.link);})};
   }
-  // Recognize the same layout on other public UAFlix title cards. Restrict
-  // the lookup to the main film tabs, excluding trailers and recommendations.
-  function filmTabs(r,body,card){
+  // Validate the catalogue identity independently of playback availability.
+  // An authenticated or upcoming movie can have a real title card but no video.
+  function uaFilmCard(r,body,card){
     if(r.site.id!=='uf'||host(r.site)!==r.site.domain||isSeries(card)||
-       !/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(r.href))return [];
+       !/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(r.href))return null;
     var el=doc(body),canonical=el.querySelector('link[rel="canonical"]');
     var label=txt(el,'h1#ftitle'),alt=txt(el,'.eng-rus'),y=year(txt(el,'title'));
     if(!canonical||url(canonical.getAttribute('href'),r.href)!==r.href||
-       !label||!y||y!==year(card.release_date||card.year)||!named({label:label,alt:alt},card))return [];
+       !label||!y||y!==year(card.release_date||card.year)||!named({label:label,alt:alt},card))return null;
+    return el;
+  }
+  // Only report an explicit sign-in requirement or HTTP 401. A navigation bar
+  // with a login link or a generic HTTP 403 does not establish an auth gate.
+  var uaAuthMessage='Потрібна авторизація у джерелі';
+  function uaAuth(err,body,root){
+    if(err)return err==='HTTP 401'?uaAuthMessage+' (HTTP 401)':'';
+    if(!body&&!root)return '';
+    var el=root||doc(body),required=false;
+    each(el,'.video-box,.fplayer,.player-notice,.player-message,.auth-required,.login-required,title',function(node){
+      var t=String(node.textContent||'').slice(0,4000).replace(/\s+/g,' ').toLowerCase();
+      if(/(?:без (?:реєстрац|авторизац)|(?:реєстрац\S*|авторизац\S*) не (?:потріб|необхід)|(?:no (?:login|registration) required))/.test(t))return;
+      if((/перегляд|дивит|просмотр|смотрет|watch|viewing|playback/.test(t)&&
+          /авториз|реєстрац|зареєстру|увій|увійдіть|увійти|вход|войти|регистр|sign in|log in|login|register/.test(t)&&
+          /потріб|необхід|необходим|требу|щоб|для |увійдіть|зареєструйте|авторизуйте|войдите|required|please|must|to watch|to view/.test(t)))required=true;
+    });
+    return required?uaAuthMessage:'';
+  }
+  // Recognize the same layout on other public UAFlix title cards. Restrict
+  // the lookup to the main film tabs, excluding trailers and recommendations.
+  function filmTabs(r,body,card,root){
+    var el=root||uaFilmCard(r,body,card);
+    if(!el||uaAuth('',body,el))return [];
     var tabs=el.querySelectorAll('.tabs-sel .tabs-link'),out=[],seen={};
     each(el,'.tabs-b.video-box',function(box,i){
       var iframe=box.querySelector('iframe'),tab=tabs[i];
@@ -2187,10 +2210,15 @@
                     return request(film.href,'https://'+d+'/',function(problem,body){
                       if(closed)return;
                       if(problem)return complete(s,problem,all,false);
-                      var variants=[];
-                      try{variants=filmTabs(film,body,card);}catch(ignore){}
-                      if(variants.length){
-                        film.year=cardYear;film.kind='movie';film.filmChoices=variants;
+                      var verified=null,variants=[];
+                      try{
+                        verified=uaFilmCard(film,body,card);
+                        if(verified)variants=filmTabs(film,body,card,verified);
+                      }catch(ignore){}
+                      if(verified){
+                        film.year=cardYear;film.kind='movie';
+                        if(variants.length)film.filmChoices=variants;
+                        else film.checkedPage=body;
                       }
                       finishSite();
                     });
@@ -2260,8 +2288,9 @@
       function page(){leave();openPage(r.href);}
       function fallback(msg,shared) {
         var code=find(/(HTTP \d{3})/,msg);
+        r.loginRequired=r.site.id==='uf'&&msg.indexOf(uaAuthMessage)===0;
         r.issue=shared?'Спільний плеєр із '+shared.site+' · '+shared.reason:
-          stage+' '+(code||clean(msg).replace(/^UAFilm · /,'').slice(0,56));
+          stage+' '+(r.loginRequired?msg:code||clean(msg).replace(/^UAFilm · /,'').slice(0,56));
         history[r.site.id]=true;
         progressState[r.site.id]=r.issue;
         if(auto && view && isOn('reserve',true)){
@@ -2289,7 +2318,10 @@
           candidates[id]=true;total++;
           if(history[id])checked++;
         });
-        var next=nextMatch(),shortcut;
+        var next=nextMatch(),shortcut,auth=results.filter(function(row){
+          return row.loginRequired&&automatic(row)&&row.site.id==='uf'&&host(row.site)===row.site.domain;
+        })[0];
+        if(!auth&&r.loginRequired&&host(r.site)===r.site.domain)auth=r;
         if(next||remaining){
           shortcut=entry(next?'Перевірити · '+next.site.name:'Перевірити решту джерел',
             'Продовжити поточний пошук',function(){
@@ -2297,19 +2329,25 @@
               triesAuto=0;
               advance(function(){nativeFilmFailure(msg);});
             });
+        }else if(auth){
+          shortcut=entry('Відкрити UAFlix','Авторизація лише на сайті',function(){leave();openPage(auth.href);});
         }else{
           shortcut=entry('Джерела й діагностика','Результати перевірки каталогів і плеєрів',sources);
         }
-        var reason=stage==='картка'?'Не вдалося прочитати картку.':'Потік для Lampa не отримано.';
+        var reason=stage==='картка'&&!r.loginRequired?'Не вдалося прочитати картку.':'Потік для Lampa не отримано.';
         var detail=msg==='Немає відкритого відео'?'Картка не містить даних підтримуваного відеоплеєра.':msg;
         var summary=r.site.name+' · '+reason+' '+detail;
         if(total)summary+=' Перевірено джерел із точним збігом: '+checked+' з '+total+'.';
         if(remaining)summary+=' Пошук ще триває: '+remaining+'.';
         else if(!next)summary+=' Іншого доступного потоку не знайдено.';
+        if(auth){
+          if(auth!==r)summary+=' UAFlix · '+uaAuthMessage+'.';
+          summary+=' Вхід виконується на сайті. Сесія браузера не передається плагіну.';
+        }
         return view.problem(summary,r,'',shortcut,true);
       }
       function failed(msg) {
-        if(view&&!isSeries(card)&&!webPlayerAllowed())return nativeFilmFailure(msg);
+        if(view&&!isSeries(card)&&(!webPlayerAllowed()||r.loginRequired))return nativeFilmFailure(msg);
         if(r.site.id==='kl'){
           var other=sameFilm(r).filter(function(v){return !history[v.site.id];}),pick=other[0],shortcut=null;
           if(pick)shortcut=entry('Дивитися · '+pick.site.name,pick.label+' · '+pick.year,function(){
@@ -2356,6 +2394,8 @@
           request(r.href,'https://'+host(r.site)+'/',cb);
         }
         getPage(function(err,body,alreadyChecked) {
+          var auth=r.site.id==='uf'&&uaAuth(err,body);
+          if(auth)return finish(function(){fallback(auth);});
           if(err)return finish(function(){fallback(err);});
           if(r.shortSeries&&!alreadyChecked){
             var verified=false;
@@ -2444,6 +2484,7 @@
             if(mediaUrl(u,r.href))return done(i,u,tree(u,r.href));
             request(u,r.site.id==='ua'&&!inBrowser()?'https://'+host(r.site)+'/':r.href,function(err,text){
               var nodes=[];
+              if(r.site.id==='uf')err=uaAuth(err,text)||err;
               if(!err)try{nodes=readPlayer(text,u);}catch(e){err='Інший формат плеєра';}
               done(i,u,nodes,err);
             });
@@ -2507,8 +2548,10 @@
           if(!current())return;
           var message=error||'Джерело не надало потоку для Lampa';
           r.issue='UAFlix · '+message;
+          r.loginRequired=message.indexOf(uaAuthMessage)===0;
           progressState.uf='Плеєр · '+message;
           var rows=[];
+          if(r.loginRequired)rows.push(entry('Відкрити UAFlix','Вхід лише на сайті. Сесія браузера не передається плагіну.',page));
           r.filmChoices.forEach(function(other,i){
             if(other===option)return;
             rows.push(entry(other.label,'UAFlix · інший варіант фільму',function(){
@@ -2519,7 +2562,7 @@
             }));
           });
           rows.push(entry('Інші джерела','Перевірити збіги для цього фільму',show));
-          if(view&&webPlayerAllowed())rows.push(entry('Вбудований плеєр UAFlix','Керування плеєром джерела',function(){
+          if(view&&webPlayerAllowed()&&!r.loginRequired)rows.push(entry('Вбудований плеєр UAFlix','Керування плеєром джерела',function(){
             if(current())playerWindow(view,option.link,r.label,back);
           }));
           rows.push(entry('Назад до фільму','',back));
@@ -2528,6 +2571,7 @@
         busy('UAFlix · перевіряю відео для Lampa',back,function(request,finish){
           request(option.link,'https://uafix.net/',function(err,text){
             var nodes=[];
+            err=uaAuth(err,text)||err;
             if(!err)try{nodes=readPlayer(text,option.link);}catch(ignore){}
             finish(function(){
               if(!current())return;
@@ -2541,7 +2585,7 @@
               }
               scan(nodes,[]);
               if(!picks.length)return unavailable(err);
-              delete r.issue;progressState.uf='Дані для плеєра Lampa отримано';
+              delete r.issue;delete r.loginRequired;progressState.uf='Дані для плеєра Lampa отримано';
               function select(it){
                 if(!current())return;
                 var n=it.node,leaf={url:n.url,formats:n.formats,backups:n.backups,subtitles:n.subtitles,label:'Відтворити'};
