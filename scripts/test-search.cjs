@@ -109,7 +109,10 @@ function run(mode,scenario){
       assert.match(note,/Немає точного/);return;
     }
     assert.deepEqual(calls,[player]);
-    if(scenario==='noRepeat'){assert.match(note,/Картку знайдено/);return;}
+    if(scenario==='noRepeat'){
+      assert.match(note,/Вбудований плеєр/);assert.doesNotMatch(note,/HTTP 403/);
+      assert.equal($('.sv-watch').text(),'Дивитися тут');assert.equal($('iframe').length,0);return;
+    }
     if(scenario==='alt')assert.deepEqual(searches,[title,english,alias]);
     if(scenario==='defaultKu')assert.equal(source,'KinoUkr');
     if(scenario==='confirmed')assert.equal(source,'UAFilm');
