@@ -15,6 +15,7 @@ function run(mode,scenario){
   const calls=[],pages=[],unknown=[],frames=[];
   let focus,active='content',follow,Component,screen,menu,play,late;
   const solo=scenario.startsWith('only');
+  if(scenario.startsWith('quick'))prefs.svitlo_beta_titles=JSON.stringify([{key:'tmdb_movie_1117898_'+year,site:'ku'}]);
   const card={id:1117898,source:'tmdb',media_type:'movie',title,original_title:'The Cat in the Hat',release_date:year};
   const proto=w.HTMLIFrameElement.prototype,attr=proto.setAttribute;
   proto.setAttribute=function(k,v){
@@ -35,6 +36,7 @@ function run(mode,scenario){
     if(host==='ashdi.vip'||url.searchParams.has('embed')){
       const id=(url.searchParams.get('embed')||route).split('/').pop();
       calls.push(id);
+      if(id==='104'&&scenario==='quickPlayer'){late=()=>ok('file:"'+media+'"');return;}
       if(id==='104')return ok('file:"'+media+'"');
       return fail(403);
     }
@@ -67,7 +69,7 @@ function run(mode,scenario){
         const item='<a class="movie-title" href="https://uakino.eu'+link+'">'+title+'</a>'+
           '<div class="movie-desc"><a href="/xfsearch/year/'+year+'/">'+year+'</a></div>';
         const html='<div id="dle-content">'+old+(scenario==='onlyOld'?'':item)+'</div>';
-        if(scenario==='late'){late=()=>ok(html);return;}
+        if(scenario==='late'||scenario==='quickSearch'){late=()=>ok(html);return;}
         return ok(html);
       }
       if(route===euPage){
@@ -105,6 +107,14 @@ function run(mode,scenario){
     follow({type:'complite',object:{activity:{render:()=>$('#card')}},data:{movie:card}});
     enter('.view--svitlo-beta');
     assert.deepEqual(unknown,[]);assert(!play);assert.deepEqual(frames,[]);
+    if(scenario.startsWith('quick')){
+      assert(late);assert.equal($('.sv-watch').length,1);assert.equal(focus,$('.sv-watch')[0]);
+      enter('.sv-watch');assert.equal(active,'svitlo_beta_frame');
+      late();assert.equal(active,'svitlo_beta_frame');assert(!play);
+      assert.deepEqual(frames,[movie+'101']);assert.equal($('.sv-tile').length,0);
+      controllers[active].back();
+      assert.equal($('.sv-overlay').length,0);assert.equal(focus,$('.sv-watch')[0]);return;
+    }
     if(scenario==='late'){assert(late);late();}
     if(['onlyOld','onlyInvalid'].includes(scenario)){
       assert.deepEqual(calls,[]);assert.deepEqual(pages,[]);assert.equal($('.sv-watch').length,0);return;
@@ -146,7 +156,7 @@ function run(mode,scenario){
   }finally{w.close();}
 }
 for(const mode of ['web','android'])for(const scenario of [
-  'onlyCartoon','onlyOld','onlyInvalid','shared','different','mixed','late','disabled','noReserve','limit'
+  'onlyCartoon','onlyOld','onlyInvalid','shared','different','mixed','late','quickSearch','quickPlayer','disabled','noReserve','limit'
 ]){
   try{run(mode,scenario);console.log('PASS',mode,scenario);}
   catch(e){console.error('FAIL',mode,scenario,e);process.exitCode=1;}
