@@ -167,3 +167,59 @@ for(const mode of ['web','android'])for(const scenario of ['valid','remake','amb
     }finally{app.close();}
   });
 }
+
+// Filmix is a catalogue source: no playback URL is inferred or fetched from /play/.
+for(const mode of ['web','android'])for(const scenario of ['match','alias','short','wrongYear','blocked','manual','fallback','legacy','unsafe']){
+  check(mode,'filmix '+scenario,()=>{
+    const title='Довженко. Перший погляд',original='Dovzhenko: First Look',href='https://filmix.gg/play/188149';
+    const queries=[],opened=[];
+    const app=newApp(mode,'movie',o=>{
+      if(o.host==='filmix.gg'){
+        if(o.q){
+          queries.push(o.q);
+          if(scenario==='blocked'||scenario==='manual'){o.fail(403);return true;}
+          const row={title:scenario==='alias'?original:title,year:scenario==='wrongYear'?2001:2026,link:scenario==='legacy'?'/filmy/188149-example.html':scenario==='unsafe'?'https://other.example.org/play/188149':href};
+          o.ok(JSON.stringify({posts:(scenario==='alias'&&o.q===title)||(scenario==='short'&&o.q!=='Довженко')?[]:[row]}));return true;
+        }
+        assert.fail('Filmix detail/player requested during catalogue search');
+      }
+      if(o.host==='kinotron.tv'&&scenario==='fallback'){
+        if(o.q)o.ok('<a class="th-in" href="/filmy/1-test.html">'+title+'</a><span>2026</span>');
+        else o.ok('<h1>'+title+'</h1><p>Відео відсутнє</p>');
+        return true;
+      }
+      assert.fail('unexpected request '+o.host+' '+o.path);
+    },{id:1483101,title,original_title:original,release_date:'2026',media_type:'movie'});
+    try{
+      app.prefs.svitlo_beta_us=false;app.prefs.svitlo_beta_fm=true;
+      app.prefs.svitlo_beta_kt=scenario==='fallback';
+      let paste;
+      app.w.Lampa.Input={edit:(options,cb)=>paste=cb};
+      app.w.open=url=>opened.push(url);
+      app.open();
+      assert.equal(queries[0],title);
+      assert.equal(app.played.length,0);assert.equal(app.$('iframe,.sv-tile').length,0);
+      if(scenario==='alias')assert.deepEqual(queries,[title,original]);
+      if(scenario==='short')assert.deepEqual(queries,[title,original,'Довженко']);
+      if(['match','alias','short','legacy','fallback'].includes(scenario)){
+        assert.match(app.$('.sv-note').text(),/Filmix.*(картка|Картка|знайдена)/);
+        assert.equal(app.$('.sv-switch').text(),'Відкрити Filmix');
+        assert.deepEqual(opened,[]);
+        app.enter('.sv-switch');assert.deepEqual(opened,[scenario==='legacy'?'https://filmix.gg/filmy/188149-example.html':href]);
+      }else if(scenario==='manual'){
+        app.enter('.sv-source');app.pick('Вставити адресу картки');assert(typeof paste==='function');paste(href);
+        assert.match(app.menu.title,/адреса картки/);
+        assert.deepEqual(opened,[]);app.pick('Відкрити Filmix');assert.deepEqual(opened,[href]);
+      }else if(scenario==='wrongYear'||scenario==='unsafe'||scenario==='blocked'){
+        assert.equal(app.$('.sv-switch').length,0);
+        assert(!app.$('.sv-note').text().includes('Картка Filmix знайдена'));
+        if(scenario==='blocked'){
+          app.enter('.sv-opts');app.pick('Джерела й діагностика');
+          assert.match(app.menu.items.find(x=>x.title.endsWith('Filmix')).subtitle,/403/);
+          assert.equal(queries.length,1);
+        }
+      }
+      assert.equal(app.played.length,0);
+    }finally{app.close();}
+  });
+}

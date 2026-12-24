@@ -19,7 +19,7 @@ function newApp(mode,scenario,serve,movie){
   let screen,C,focus,active='content',menu,playlist;
   function respond(raw,ok,fail,net){
     const u=new URL(raw),obj={host:u.searchParams.get('site')||u.hostname,path:u.searchParams.get('path')||u.pathname,
-      q:u.searchParams.get('title')||u.searchParams.get('story'),ok,fail,net};
+      q:u.searchParams.get('title')||u.searchParams.get('story')||u.searchParams.get('search_word'),ok,fail,net};
     calls.push(obj);
     if(serve(obj)===true)return;
     if(obj.q)return ok(uf?'<a class="sres-wrap" href="/serials/demo/"><span class="sres-text">'+title+'</span></a><b>2023</b>':

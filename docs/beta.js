@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.5 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.6 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.5';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.6';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -89,13 +89,15 @@
     var item=text.slice(start+tag.length,start+tag.length+30000).split('"slug":')[0];
     return find(/"player(?:1|2)?Url":"(https:\/\/ashdi\.vip\/(?:serial|vod)\/\d{1,12})"/,item);
   }
+  function filmixPlayPath(path){return /^\/play\/[1-9]\d{0,11}$/.test(path);}
   function filmixResults(site,base,body){
     var posts=JSON.parse(body).posts,seen={},list=[];
     if(!Array.isArray(posts))throw new Error('format');
     posts.slice(0,20).forEach(function(x){
       if(!x)return;
-      var link=url(x.link,base),title=clean(x.title||x.original_name);
-      if(!title||!allowed(link,base)||!/^https:\/\/[^/]+\/(?:[a-z0-9-]+\/){0,3}\d+-[a-z0-9_-]+\.html$/i.test(link)||seen[link])return;
+      var link=url(x.link||x.url,base),title=clean(x.title||x.original_name);
+      var path=link.replace(/^https:\/\/[^/]+/i,'');
+      if(!title||!allowed(link,base)||(!filmixPlayPath(path)&&!/^\/(?:[a-z0-9-]+\/){0,3}\d+-[a-z0-9_-]+\.html$/i.test(path))||seen[link])return;
       seen[link]=true;
       list.push({site:site,ids:{imdb:x.imdb_id,tmdb:x.tmdb_id},href:link,label:title,year:year(x.year),alt:clean(x.original_name),season:''});
     });
@@ -1737,9 +1739,9 @@
     var key=catalogueKey(s,latest?'':title)+(ttl===120000&&!latest?'#recent':'');
     var cached=refresh?null:cachedRows(key);
     if(cached)return cb('',cached,true);
-    request(latest?base+'content/':searchPage(s,base,title),base,function(err,body){
+    request(latest?base+'content/':s.id==='fm'?base+'api/v2/suggestions?search_word='+encodeURIComponent(title):searchPage(s,base,title),base,function(err,body){
       var items=[];
-      if(!err)try{items=parseResults(s,base,body);}catch(e){err='Формат змінено';}
+      if(!err)try{items=s.id==='fm'?filmixResults(s,base,body):parseResults(s,base,body);}catch(e){err='Формат змінено';}
       cachedRows(key,err?[]:items,latest?120000:ttl);
       cb(err,items,false);
     });
@@ -1773,13 +1775,28 @@
     function taskStart(label,back,fn,quick){return busy(label,back,fn,view,null,quick);}
     var fm=sites.filter(function(s){return s.id==='fm';})[0];
     function filmixTitle(){return q===name&&original?original:q;}
+    function filmixMatch(){
+      return results.filter(function(r){return r.site.id==='fm'&&automatic(r);})[0];
+    }
+    function filmixSiteAction(r){
+      return entry('Відкрити Filmix','Картка на сайті · відео в Lampa не підтверджено',function(){
+        if(!isOn('fm',true)||!allowed(r.href,'https://'+host(fm)+'/'))return show();
+        leave();openPage(r.href);
+      });
+    }
+    function filmixCard(r,manual){
+      if(!isOn('fm',true)||!allowed(r.href,'https://'+host(fm)+'/'))return show();
+      last=r.href;
+      var action=filmixSiteAction(r);
+      if(manual)return menu('Filmix · адреса картки',[entry('Відкрити Filmix','Назва й рік ще не підтверджені',action.run),entry('До джерел',name,show)],show);
+      if(view)return view.problem('Картка Filmix знайдена. Відео для штатного плеєра Lampa не підтверджено.',r,'',action,true);
+      menu(r.label,[action,entry('До джерел',name,show)],show);
+    }
     function filmixLookup(custom){
       var d=host(fm),base='https://'+d+'/',title=typeof custom==='string'?custom:filmixTitle();
       if(!d||!title)return show();
       busy('Filmix · '+title,show,function(request,finish){
-        request(base+'api/v2/suggestions?search_word='+encodeURIComponent(title),base,function(err,body){
-          var items=[];
-          if(!err)try{items=filmixResults(fm,base,body);}catch(e){err='Невідомий формат відповіді';}
+        catalogue(fm,title,request,true,function(err,items){
           finish(function(){
             progressState.fm=err||('Збігів: '+items.length);
             items.sort(function(a,b){return rank(b,title,card)-rank(a,title,card);});
@@ -1834,6 +1851,7 @@
       if(href.indexOf('https://'+site.domain+'/')!==0)return false;
       var path=href.slice(8+site.domain.length);
       if(path.length>230)return false;
+      if(site.id==='fm'&&filmixPlayPath(path))return true;
       if(site.id==='eu')return euCardPath(path);
       if(site.id==='ku')return /^\/\d{1,12}-[a-z0-9_-]+\.html$/i.test(path);
       if(site.id==='uf')return /^\/(films|serials|cartoons|anime)\/[a-z0-9-]+\/$/i.test(path);
@@ -1852,6 +1870,7 @@
         if(site&&site.id==='ua')return retry('Для UAFilm скористайся пошуком за назвою');
         if(site&&!isOn(site.id,site.initial))return retry(site.name+' вимкнено в налаштуваннях');
         if(!cardLink(u,site))return retry('Цю адресу картки не підтримуємо');
+        if(site.id==='fm'&&filmixPlayPath(u.slice(8+site.domain.length)))return filmixCard({site:site,href:u,label:name},true);
         inspectCard(u,site);
       });
     }
@@ -1949,7 +1968,7 @@
       });
     }
     function nextMatch(){
-      return results.filter(function(r){return !r.guide&&automatic(r)&&!attempted[r.site.id];})[0];
+      return results.filter(function(r){return r.site.id!=='fm'&&!r.guide&&automatic(r)&&!attempted[r.site.id];})[0];
     }
     // A known embed can be opened by OK while other players are pending.
     // Later replies may populate the source list but must not replace that choice.
@@ -1988,6 +2007,8 @@
     function initial(){
       if(!view)return show();
       advance(function(){
+        var fmRow=filmixMatch();
+        if(fmRow)return filmixCard(fmRow,false);
         view.problem(results.length?'Немає точного збігу. Вибери вручну в меню «Усі збіги».':successful?'Немає збігів. Спробуй іншу назву.':status.length?'Каталоги недоступні. Перевір джерела.':'Увімкни джерела в налаштуваннях.');
       });
     }
@@ -2019,7 +2040,7 @@
         var enabled=isOn(s.id,s.initial),address=host(s);
         if(enabled)count++;
         var status=!enabled?'Вимкнено':progressState[s.id]||
-          (s.id==='ku'?'Новинки за запитом':s.id==='fm'?'Окремий пошук у меню джерел':'Без запиту');
+          (s.id==='ku'?'Новинки за запитом':s.id==='fm'?'Каталог · без запиту':'Без запиту');
         return entry((enabled?'✓  ':'○  ')+s.name,(address||'Перевір адресу в налаштуваннях')+' · '+status,function(){
           put(s.id,!enabled);sourcesChanged=true;sources();
         });
@@ -2041,6 +2062,7 @@
         var details=[r.site.name,r.year,r.season?'Сезон '+r.season:r.range?'Сезони '+r.range:''].filter(Boolean);
         if(r.guide)details.push('Список серій');
         if(r.filmChoices)details.push('Варіанти фільму · '+r.filmChoices.length);
+        if(r.site.id==='fm')details.push('Картка · відео не підтверджено');
         if(r.issue)details.push(r.issue);
         if(history[r.site.id]&&!r.issue)details.push('Картку знайдено · відео недоступне');
         var issue=conflict(r,card);
@@ -2090,7 +2112,7 @@
       }
       results=[];status=[];successful=0;last='';attempted={};triesAuto=0;
       history={};progressState={};waiting=null;savedEmbed=null;remaining=0;
-      var enabled=sites.filter(function(s){return s.id!=='fm'&&s.id!=='ku'&&isOn(s.id,s.initial);});
+      var enabled=sites.filter(function(s){return s.id!=='ku'&&isOn(s.id,s.initial);});
       if(isOn('ku_auto',recentFilm(card))&&isOn('ku',true)&&host(ku)===ku.domain&&cardYear&&!isSeries(card)&&(q===name||q===original))enabled.push(ku);
       enabledCount=enabled.length;
       if(!enabled.length)return show();
@@ -2170,7 +2192,14 @@
           // Bound the number of background requests on low-memory devices.
           queries=queries.slice(0,3);
           list.forEach(function(s){
-            var d=host(s),all=[],visited={},allCached=true,checked=false;
+            var d=host(s),all=[],visited={},allCached=true,checked=false,siteQueries=queries;
+            // Filmix suggestions may index a short title before a subtitle.
+            // Try it only within the same three-query budget, still requiring
+            // the complete title/ID and year to confirm the result.
+            if(s.id==='fm'&&queries.length<3){
+              var short=find(/^([^.:!?]{4,60})[.:!?]\s+\S/,title);
+              if(short&&!queries.some(function(v){return norm(v)===norm(short);}))siteQueries=queries.concat(clean(short));
+            }
             if(!d)return complete(s,'хибна адреса',[]);
             progressState[s.id]='Пошук…';
             if(s.id==='uf'&&indexedFilm)return complete(s,'',[indexedFilm]);
@@ -2181,7 +2210,7 @@
             }
             function collect(index){
               if(closed)return;
-              catalogue(s,queries[index],request,refresh!==false,function(err,items,cached){
+              catalogue(s,siteQueries[index],request,refresh!==false,function(err,items,cached){
                 if(closed)return;
                 if(!cached)allCached=false;
                 items.forEach(function(row){
@@ -2191,8 +2220,8 @@
                 });
                 function finishSite(){
                   if(closed)return;
-                  if(!err&&!all.some(exact)&&index+1<queries.length){
-                    progressState[s.id]='Альтернативна назва · '+(index+2)+'/'+queries.length;
+                  if(!err&&!all.some(exact)&&index+1<siteQueries.length){
+                    progressState[s.id]='Альтернативна назва · '+(index+2)+'/'+siteQueries.length;
                     return collect(index+1);
                   }
                   complete(s,err&&!all.length?err:'',all,allCached);
@@ -2270,6 +2299,7 @@
     }
     function loadItem(r,auto,preview) {
       if(!isOn(r.site.id,r.site.initial))return show();
+      if(r.site.id==='fm'&&filmixPlayPath(r.href.replace(/^https:\/\/[^/]+/i,'')))return filmixCard(r,false);
       if(view){
         view.clearExtras();
         if(view.busyStop)view.busyStop();
@@ -2314,11 +2344,12 @@
         var candidates={},checked=0,total=0;
         results.filter(automatic).forEach(function(row){
           var id=row.site.id;
+          if(id==='fm')return;
           if(candidates[id])return;
           candidates[id]=true;total++;
           if(history[id])checked++;
         });
-        var next=nextMatch(),shortcut,auth=results.filter(function(row){
+        var next=nextMatch(),shortcut,fmRow=filmixMatch(),auth=results.filter(function(row){
           return row.loginRequired&&automatic(row)&&row.site.id==='uf'&&host(row.site)===row.site.domain;
         })[0];
         if(!auth&&r.loginRequired&&host(r.site)===r.site.domain)auth=r;
@@ -2331,6 +2362,8 @@
             });
         }else if(auth){
           shortcut=entry('Відкрити UAFlix','Авторизація лише на сайті',function(){leave();openPage(auth.href);});
+        }else if(fmRow){
+          shortcut=filmixSiteAction(fmRow);
         }else{
           shortcut=entry('Джерела й діагностика','Результати перевірки каталогів і плеєрів',sources);
         }
@@ -2340,6 +2373,7 @@
         if(total)summary+=' Перевірено джерел із точним збігом: '+checked+' з '+total+'.';
         if(remaining)summary+=' Пошук ще триває: '+remaining+'.';
         else if(!next)summary+=' Іншого доступного потоку не знайдено.';
+        if(fmRow)summary+=' Filmix · картка знайдена, відео для Lampa не підтверджено.';
         if(auth){
           if(auth!==r)summary+=' UAFlix · '+uaAuthMessage+'.';
           summary+=' Вхід виконується на сайті. Сесія браузера не передається плагіну.';
@@ -2737,7 +2771,7 @@
     add({name:prefix+'info',type:'button'},'Режим · '+(inBrowser()?'Браузер':'Android TV'),inBrowser()?'Пошукові запити та сторінки обробляє сервер Світло UA β. Відео йде безпосередньо з джерела.':'Прямі запити з пристрою до джерел.');
     add({name:prefix+'tiles',type:'trigger',default:true},'Картки серій','Вимкни, щоб повернути попереднє меню списком.');
     sites.forEach(function(s) {
-      add({name:prefix+s.id,type:'trigger',default:s.initial},s.name,s.id==='ku'?'Новинки й адреси карток · kinoukr.tv':s.id==='fm'?'Окремий пошук за запитом · '+s.domain:s.id==='kl'?'UAFilm у UAFresh · '+s.domain:'Шукати на '+s.domain);
+      add({name:prefix+s.id,type:'trigger',default:s.initial},s.name,s.id==='ku'?'Новинки й адреси карток · kinoukr.tv':s.id==='fm'?'Автопошук карток · '+s.domain:s.id==='kl'?'UAFilm у UAFresh · '+s.domain:'Шукати на '+s.domain);
     });
     sites.forEach(function(s) {
       if(s.id==='ku')return;
