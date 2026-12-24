@@ -18,6 +18,7 @@ function run(mode,scenario){
   const calls=[],pages=[],unknown=[],frames=[];
   let focus,active='content',follow,Component,screen,menu,play,late;
   const solo=scenario.startsWith('only');
+  const noVideo=scenario==='noVideo';
   if(scenario.startsWith('quick'))prefs.svitlo_beta_titles=JSON.stringify([{key:'tmdb_movie_1117898_'+year,site:'ku'}]);
   const card={id:1117898,source:'tmdb',media_type:'movie',title,original_title:'The Cat in the Hat',release_date:year};
   const proto=w.HTMLIFrameElement.prototype,attr=proto.setAttribute;
@@ -27,7 +28,8 @@ function run(mode,scenario){
   };
   w.open=()=>assert.fail('unexpected external navigation');
   for(const id of ['us','en','kt','uf','fm','au','uk','at'])prefs['svitlo_beta_'+id]=false;
-  if(solo)for(const id of ['ku','ua','kl'])prefs['svitlo_beta_'+id]=false;
+  if(solo||noVideo)for(const id of ['ku','ua','kl'])prefs['svitlo_beta_'+id]=false;
+  if(noVideo){prefs.svitlo_beta_kt=true;prefs.svitlo_beta_eu=false;}
   if(scenario==='noReserve')prefs.svitlo_beta_reserve=false;
   if(scenario==='disabled')prefs.svitlo_beta_eu=false;
   const old='<a class="movie-title" href="/filmy/19-old.html">'+title+'</a>'+
@@ -42,6 +44,12 @@ function run(mode,scenario){
       if(id==='104'&&scenario==='quickPlayer'){late=()=>ok('file:"'+media+'"');return;}
       if(id==='104')return ok('file:"'+media+'"');
       return fail(403);
+    }
+    if(host==='kinotron.tv'&&noVideo){
+      if(q)return ok('<a class="th-in" href="/filmy/123-test.html">'+title+'</a><span>'+year+'</span>');
+      if(route==='/filmy/123-test.html'){
+        pages.push('kt');return ok('<h1>'+title+'</h1><p>Поки що відео відсутнє</p>');
+      }
     }
     if(host==='kinoukr.tv'){
       if(route==='/content/')return ok('<a class="short-title" href="/72-cat.html">'+title+'</a>');
@@ -115,6 +123,21 @@ function run(mode,scenario){
         assert(late);assert.equal($('.sv-watch').length,0);late();
       }
       assert.equal($('.sv-watch,.sv-overlay,iframe').length,0);
+      if(noVideo){
+        assert.deepEqual(pages,['kt']);assert.deepEqual(calls,[]);
+        assert.equal($('.sv-tile').length,0);assert(!play);
+        assert.match($('.sv-note').text(),/KinoTron.*Потік для Lampa не отримано.*1 з 1.*Іншого доступного потоку не знайдено/);
+        assert.equal($('.sv-switch').text(),'Джерела й діагностика');
+        enter('.sv-switch');assert(menu.items.some(x=>x.title.endsWith('KinoTron')&&x.subtitle.includes('Немає відкритого відео')));
+        menu.onBack();assert.deepEqual(pages,['kt']);assert.deepEqual(calls,[]);return;
+      }
+      if(scenario==='limit'){
+        assert.deepEqual(calls,['101','102','103']);
+        assert.match($('.sv-note').text(),/3 з 4/);
+        assert.equal($('.sv-switch').text(),'Перевірити · UAKino.eu');
+        enter('.sv-switch');assert.deepEqual(calls,['101','102','103','104']);
+        assert.deepEqual(pages,['ku','kl','ua','eu']);
+      }
       if(['shared','noReserve','disabled'].includes(scenario)){
         assert(!play);assert.match($('.sv-note').text(),/403/);
         assert(!prefs.svitlo_beta_titles);return;
@@ -173,7 +196,7 @@ function run(mode,scenario){
   }finally{w.close();}
 }
 for(const mode of ['web','android'])for(const scenario of [
-  'onlyCartoon','onlyOld','onlyInvalid','shared','different','mixed','late','quickSearch','quickPlayer','disabled','noReserve','limit','native-shared','native-noReserve','native-disabled','native-quickSearch','native-quickPlayer','native-different'
+  'onlyCartoon','onlyOld','onlyInvalid','shared','different','mixed','late','quickSearch','quickPlayer','disabled','noReserve','limit','native-shared','native-noReserve','native-disabled','native-quickSearch','native-quickPlayer','native-different','native-noVideo','native-limit'
 ]){
   try{run(mode,scenario);console.log('PASS',mode,scenario);}
   catch(e){console.error('FAIL',mode,scenario,e);process.exitCode=1;}

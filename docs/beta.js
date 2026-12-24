@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.3 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.4 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.3';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.4';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1592,7 +1592,7 @@
       };
       draw();
     };
-    this.problem=function(msg,r,alternative,shortcut){
+    this.problem=function(msg,r,alternative,shortcut,summarized){
       root.removeClass('sv-single').addClass('sv-problem');
       page=r||null;channel=null;controls(r?r.site.name:'',[]);
       grid.empty();tabs.empty();tray.show();count.empty();
@@ -1611,7 +1611,7 @@
         note.text('Вбудований плеєр '+r.site.name+' відкриється у цьому вікні.');
         if(shortcut)pill(tabs,shortcut.title,shortcut.run,'sv-switch');
       }else{
-        note.text(msg+(r&&self.issues?self.issues(r):''));
+        note.text(msg+(!summarized&&r&&self.issues?self.issues(r):''));
         if(shortcut)pill(tabs,shortcut.title,shortcut.run,'sv-switch');
         if(embedded)pill(tabs,klon?'Плеєр Klon UA':'Спробувати плеєр тут',openEmbedded,'sv-inline');
       }
@@ -2275,7 +2275,41 @@
         }
         failed(msg);
       }
+      // A catalogue match does not establish that video is available. When the
+      // native-only search ends, distinguish failed checks, remaining candidates
+      // and an incomplete catalogue search. The user may check the next batch
+      // without repeating the catalogue requests or enabling web playback.
+      function nativeFilmFailure(msg){
+        attempted[r.site.id]=true;
+        order();
+        var candidates={},checked=0,total=0;
+        results.filter(automatic).forEach(function(row){
+          var id=row.site.id;
+          if(candidates[id])return;
+          candidates[id]=true;total++;
+          if(history[id])checked++;
+        });
+        var next=nextMatch(),shortcut;
+        if(next||remaining){
+          shortcut=entry(next?'Перевірити · '+next.site.name:'Перевірити решту джерел',
+            'Продовжити поточний пошук',function(){
+              if(!view.available())return;
+              triesAuto=0;
+              advance(function(){nativeFilmFailure(msg);});
+            });
+        }else{
+          shortcut=entry('Джерела й діагностика','Результати перевірки каталогів і плеєрів',sources);
+        }
+        var reason=stage==='картка'?'Не вдалося прочитати картку.':'Потік для Lampa не отримано.';
+        var detail=msg==='Немає відкритого відео'?'Картка не містить даних підтримуваного відеоплеєра.':msg;
+        var summary=r.site.name+' · '+reason+' '+detail;
+        if(total)summary+=' Перевірено джерел із точним збігом: '+checked+' з '+total+'.';
+        if(remaining)summary+=' Пошук ще триває: '+remaining+'.';
+        else if(!next)summary+=' Іншого доступного потоку не знайдено.';
+        return view.problem(summary,r,'',shortcut,true);
+      }
       function failed(msg) {
+        if(view&&!isSeries(card)&&!webPlayerAllowed())return nativeFilmFailure(msg);
         if(r.site.id==='kl'){
           var other=sameFilm(r).filter(function(v){return !history[v.site.id];}),pick=other[0],shortcut=null;
           if(pick)shortcut=entry('Дивитися · '+pick.site.name,pick.label+' · '+pick.year,function(){
