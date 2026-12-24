@@ -1,10 +1,10 @@
-/* Світло UA β 2.8.0-beta.3 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.8.0-beta.4 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.8.0-beta.3';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.8.0-beta.4';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1055,6 +1055,8 @@
         var opts=[],href=externalLink||(page&&page.href);
         if(self.retry)opts.push(entry('Оновити джерела','Повторити пошук',self.retry));
         if(self.settings)opts.push(entry('Джерела й діагностика','Світло UA β '+version,self.settings));
+        var defaults=self.sourceDefaults&&self.sourceDefaults();
+        if(defaults)opts.push(defaults);
         if(choicesForTitle(card).site)opts.push(entry('Забути вибір для цієї картки','Джерело та озвучення',function(){
           choicesForTitle(card,'');chosen='';notify('Вибір для цієї картки видалено');restore();
         }));
@@ -1622,15 +1624,35 @@
         q=clean(v);search();
       });
     }
+    // Old beta releases did not mark the origin of a disabled flag. Keep it until
+    // the user chooses to enable it. Never enable a custom host in a group action.
+    function sourceDefaults(){
+      var missing=sites.filter(function(s){
+        return s.initial && !isOn(s.id,s.initial) && host(s)===s.domain;
+      });
+      if(!missing.length)return null;
+      return entry('Увімкнути типові джерела β',missing.map(function(s){return s.name;}).join(', '),function(){
+        missing.forEach(function(s){
+          if(host(s)===s.domain && !isOn(s.id,s.initial))put(s.id,true);
+        });
+        search();
+      });
+    }
     function sources() {
+      var count=0;
       var rows=sites.map(function(s) {
-        var enabled=isOn(s.id,s.initial);
-        return entry((enabled?'✓  ':'○  ')+s.name,(host(s)||'Перевір адресу в налаштуваннях')+' · '+(progressState[s.id]||(s.id==='ku'?'Новинки за запитом':s.id==='fm'?'Окремий пошук у меню джерел':'Без запиту')),function(){
+        var enabled=isOn(s.id,s.initial),address=host(s);
+        if(enabled)count++;
+        var status=!enabled?'Вимкнено':progressState[s.id]||
+          (s.id==='ku'?'Новинки за запитом':s.id==='fm'?'Окремий пошук у меню джерел':'Без запиту');
+        return entry((enabled?'✓  ':'○  ')+s.name,(address||'Перевір адресу в налаштуваннях')+' · '+status,function(){
           put(s.id,!enabled);sources();
         });
       });
+      var defaults=sourceDefaults();
+      if(defaults)rows.unshift(defaults);
       rows.unshift(entry('Шукати знову','Застосувати вибір джерел',search));
-      menu('Джерела · OK вмикає або вимикає',rows,search);
+      menu('Джерела β · '+version+' · Увімкнено '+count+' із '+sites.length,rows,search);
     }
     function show() {
       order();
@@ -2055,7 +2077,10 @@
         });
       }
     }
-    if(view){view.choose=show;view.edit=edit;view.retry=search;view.settings=sources;}
+    if(view){
+      view.choose=show;view.edit=edit;view.retry=search;
+      view.settings=sources;view.sourceDefaults=sourceDefaults;
+    }
     search(false);
   }
   function settings() {
@@ -2081,11 +2106,7 @@
     $=w.jQuery||w.$;
     if(!$)return;
     started=true;
-    // Seed only source toggles. Never re-enable an opted-out site on the first beta launch.
-    sites.forEach(function(s){
-      var k='svitlo_ua_'+s.id;
-      if(get(s.id,'unset')==='unset' && /^(false|0|off|no)$/i.test(String(Lampa.Storage.get(k,'unset'))))put(s.id,'false');
-    });
+    // Source choices belong to this channel. Defaults are applied by isOn, never copied at boot.
     var supportsScreen=!!(Lampa.Component && Lampa.Component.add && Lampa.Activity && Lampa.Activity.push);
     if(supportsScreen){
       $('<style></style>').text(screenStyle).appendTo('head');

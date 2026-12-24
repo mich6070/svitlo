@@ -6,7 +6,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node scripts/test-pages.cjs && node scripts/test-beta.cjs && node scripts/test-search.cjs && node scripts/test-series.cjs"
+    "test": "node scripts/test-pages.cjs && node scripts/test-beta.cjs && node scripts/test-search.cjs && node scripts/test-series.cjs && node scripts/test-sources.cjs"
   },
   "devDependencies": {
     "acorn": "8.19.2",

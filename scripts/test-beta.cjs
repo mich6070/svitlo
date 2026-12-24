@@ -25,7 +25,11 @@ async function test(web,scenario){
   for(const id of ['kt','ua','en','uf','uk','au','at','fm','eu'])prefs['svitlo_beta_'+id]='false';
   prefs.svitlo_beta_last='kl';
   if(scenario==='noReserve')prefs.svitlo_beta_reserve='false';
-  if(scenario==='disabled')prefs.svitlo_ua_us='false';
+  if(scenario==='disabled')prefs.svitlo_beta_us='false';
+  if(scenario==='legacyDisabled'){
+    prefs.svitlo_ua_us='false';
+    prefs.svitlo_ua_host_us='other.invalid';
+  }
   const autoKu=scenario.startsWith('autoKu');
   if(!autoKu)prefs.svitlo_beta_ku_auto='false';
   if(autoKu){
@@ -309,11 +313,17 @@ async function test(web,scenario){
       assert.equal(prefs.svitlo_beta_last,'us');
       assert.equal(prefs.svitlo_ua_last,undefined);
     }
+    if(scenario==='legacyDisabled'){
+      assert.equal(prefs.svitlo_ua_us,'false');
+      assert.equal(prefs.svitlo_beta_us,undefined);
+      assert.equal(prefs.svitlo_beta_host_us,undefined);
+      assert(requests.some(([h])=>h===second));
+    }
     assert(!opened);
   }finally{w.close();}
 }
 (async()=>{
-  for(const web of [true,false])for(const scenario of [...screens,'autoKuOK','autoKuYear','autoKuTV','autoKuOff','uaExtra','uaError','ukShape','cacheRefresh','cacheExpired','cacheDisabled','cacheYear','cacheFailure','kuRecent','kuPaste','kuDisabled','kuFallback','kuYear','kuBad','fast','reserveFrame','coexist','wrongId','wrongImdb','rightId','original','remake','unknown','partial','disabled','noReserve','slow','late','back','cancel']){
+  for(const web of [true,false])for(const scenario of [...screens,'autoKuOK','autoKuYear','autoKuTV','autoKuOff','uaExtra','uaError','ukShape','cacheRefresh','cacheExpired','cacheDisabled','cacheYear','cacheFailure','kuRecent','kuPaste','kuDisabled','kuFallback','kuYear','kuBad','fast','reserveFrame','coexist','wrongId','wrongImdb','rightId','original','remake','unknown','partial','disabled','legacyDisabled','noReserve','slow','late','back','cancel']){
     await test(web,scenario);console.log('PASS',web?'web':'android',scenario);
   }
 })().catch(err=>{console.error(err);process.exitCode=1});
