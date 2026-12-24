@@ -211,9 +211,11 @@ for(const mode of ['web','android'])for(const scenario of ['match','alias','shor
         assert.match(app.menu.title,/адреса картки/);
         assert.deepEqual(opened,[]);app.pick('Відкрити Filmix');assert.deepEqual(opened,[href]);
       }else if(scenario==='wrongYear'||scenario==='unsafe'||scenario==='blocked'){
-        assert.equal(app.$('.sv-switch').length,0);
+        assert.equal(app.$('.sv-switch').length,scenario==='blocked'?1:0);
         assert(!app.$('.sv-note').text().includes('Картка Filmix знайдена'));
         if(scenario==='blocked'){
+          assert.equal(app.$('.sv-switch').text(),'Вставити адресу Filmix');
+          assert.match(app.$('.sv-note').text(),/Filmix · каталог недоступний \(HTTP 403\)/);
           app.enter('.sv-opts');app.pick('Джерела й діагностика');
           assert.match(app.menu.items.find(x=>x.title.endsWith('Filmix')).subtitle,/403/);
           assert.equal(queries.length,1);
@@ -223,3 +225,31 @@ for(const mode of ['web','android'])for(const scenario of ['match','alias','shor
     }finally{app.close();}
   });
 }
+
+// Report the catalogue denial and suppress unrelated edition-labelled movies.
+for(const mode of ['web','android'])check(mode,'filmix catalogue denial with noise',()=>{
+  const title='Довженко. Перший погляд',original='Dovzhenko: First Look',queries=[],open=[];
+  const app=newApp(mode,'movie',o=>{
+    assert(o.q,'detail requests must not run on unrelated results');
+    queries.push([o.host,o.q]);
+    if(o.host==='filmix.gg'){o.fail(403);return true;}
+    if(o.host==='kinotron.tv'){
+      o.ok('<a class="th-in" href="/filmy/100-example.html">Чорна Діра [Режисерська версія]</a><span>2000</span>');return true;
+    }
+    assert.fail('unexpected request '+o.host);
+  },{id:1483101,title,original_title:original,release_date:'2026',media_type:'movie',alternative_titles:{titles:[{title:'Режисерська версія',iso_3166_1:'UA'}]}});
+  try{
+    app.prefs.svitlo_beta_us=false;app.prefs.svitlo_beta_fm=true;app.prefs.svitlo_beta_kt=true;
+    let paste;app.w.Lampa.Input={edit:(opts,cb)=>paste=cb};app.w.open=u=>open.push(u);
+    app.open();
+    assert.match(app.$('.sv-note').text(),/Сторонні результати приховано.*Filmix.*403/);
+    assert.equal(app.$('.sv-tile').length,0);assert.equal(app.played.length,0);
+    assert(!queries.some(x=>x[1]==='Режисерська версія'));
+    assert.equal(queries.filter(x=>x[0]==='filmix.gg').length,1);
+    app.enter('.sv-source');assert(!app.menu.items.some(x=>/Чорна Діра|Інші збіги/.test(x.title)));
+    assert.match(app.menu.items.find(x=>x.title==='Filmix · пошук').subtitle,/403/);
+    app.menu.onBack();app.enter('.sv-switch');assert(typeof paste==='function');
+    paste('https://filmix.gg/play/188149');app.pick('Відкрити Filmix');assert.deepEqual(open,['https://filmix.gg/play/188149']);
+    assert.equal(app.played.length,0);
+  }finally{app.close();}
+});
