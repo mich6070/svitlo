@@ -1,0 +1,16 @@
+{
+  "name": "svitlo-ua",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node scripts/test-pages.cjs && node scripts/test-beta.cjs && node scripts/test-search.cjs"
+  },
+  "devDependencies": {
+    "acorn": "8.19.2",
+    "jquery": "3.7.1",
+    "jsdom": "24.1.3"
+  }
+}

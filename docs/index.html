@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#091426">
+<title>Світло UA · Плагін для Lampa</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#f3f6ff;background:radial-gradient(ellipse at 90% 6%,#183967 0,transparent 50%),#091426;font:17px/1.5 system-ui,sans-serif}
+main{max-width:800px;margin:auto;padding:clamp(1.4rem,6vh,4rem) 1.25rem}
+header,section,footer,.field,.heading{display:flex;align-items:center;gap:.85rem}
+header{font-size:.76rem;text-transform:uppercase;letter-spacing:.12em;color:#c7d8f5;font-weight:700}
+header svg{width:2.65rem;height:2.65rem}
+h1{font-size:clamp(2.7rem,8vw,4.4rem);line-height:1.1;letter-spacing:-.04em;margin:1.4rem 0 .65rem}
+h1 span{color:#ffda74}
+p{color:#c6d5ec;margin:0 0 1.6rem}
+section{display:block;border:1px solid #314662;background:#101f35;border-radius:1rem;margin-bottom:.8rem;padding:1.25rem}
+.heading,footer{justify-content:space-between;flex-wrap:wrap;gap:.5rem}
+label,h2{font-size:1.13rem;font-weight:650}
+code{font-size:.88rem;color:#a8d3ff}
+.field{margin-top:.8rem;gap:.65rem}
+input,button{border-radius:.6rem;border:1px solid #365477;padding:.85rem;font-size:1rem}
+input{min-width:0;flex:1;color:#eff6ff;background:#081528;font-family:ui-monospace,monospace}
+button{color:#102341;background:#99ceff;font-weight:700;cursor:pointer;min-width:9.6rem}
+button:hover{background:#c5e4ff}
+:focus-visible{outline:3px solid #ffda74;outline-offset:3px}
+h2{margin:1.75rem 0 .5rem}ol{margin:.5rem 0 1.5rem;padding-left:1.45rem}li{padding-left:.25rem;margin:.4rem 0}li::marker{color:#ffda74}
+aside,footer{color:#acbed9;font-size:.91rem}
+a{color:#aad7ff;text-underline-offset:.2em}
+footer{margin-top:1.7rem;border-top:1px solid #314662;padding-top:1rem}
+@media(max-width:640px){.field{display:grid;grid-template-columns:minmax(0,1fr)}input{font-size:.89rem;width:100%}section{padding:1rem}main{padding-inline:1rem}}
+</style>
+</head>
+<body>
+<main>
+<header><svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21" stroke="#99ceff" stroke-width="3"/><path fill="#ffda74" d="M18 12v24l19-12z"/></svg> Lampa · Android TV та браузер</header>
+<h1>Світло <span>UA</span></h1>
+<p>Пошук фільмів і серіалів українською. Скопіюй адресу потрібної версії для Lampa.</p>
+<section>
+ <div class="heading"><label for="stable">Стабільна версія</label><code>2.4.2</code></div>
+ <div class="field">
+  <input id="stable" readonly value="https://mich6070.github.io/svitlo/ua.js" spellcheck="false">
+  <button data-file="ua.js" type="button" aria-live="polite">Скопіювати</button>
+ </div>
+</section>
+<section>
+ <div class="heading"><label for="beta">Тестова версія β</label><code>2.8.0-beta.1</code></div>
+ <div class="field">
+  <input id="beta" readonly value="https://mich6070.github.io/svitlo/beta.js" spellcheck="false">
+  <button data-file="beta.js" type="button" aria-live="polite">Скопіювати</button>
+ </div>
+</section>
+<h2>Як установити</h2>
+<ol>
+ <li>Відкрий у Lampa <strong>Налаштування → Розширення → Додати плагін</strong>.</li>
+ <li>Встав адресу, збережи її та повністю перезапусти Lampa.</li>
+ <li>Відкрий картку фільму чи серіалу й вибери <strong>Світло UA</strong> або <strong>Світло UA β</strong>.</li>
+</ol>
+<aside>Якщо ця версія вже працює за старою адресою, її можна залишити. Щоб перейти на GitHub Pages, заміни адресу наявного розширення. Дві копії однієї версії можуть заважати оновленням.</aside>
+<h2>Як працює пошук</h2>
+<aside>У браузері запити до каталогів проходять через сервер «Світла». На Android TV із підтримкою прямих запитів Lampa звертається до каталогів із пристрою. Доступність фільмів та озвучення залежить від джерела.</aside>
+<footer><a href="https://github.com/mich6070/svitlo">Код на GitHub</a><a href="./license.txt">Ліцензія MIT</a></footer>
+</main>
+<script>
+(function(){
+  var buttons = document.querySelectorAll('[data-file]');
+  function attach(btn) {
+    var input = btn.previousElementSibling;
+    if (location.protocol === 'https:') input.value = new URL(btn.getAttribute('data-file'),location.href).href;
+    input.onclick = function(){input.select();};
+    var timer;
+    function report(copied){
+      btn.textContent = copied ? 'Скопійовано' : 'Виділено';
+      clearTimeout(timer);
+      timer = setTimeout(function(){btn.textContent='Скопіювати';},2300);
+    }
+    function fallback(){
+      var result=false;
+      input.focus();input.select();
+      try {result=document.execCommand('copy');} catch(e){}
+      report(result);
+    }
+    btn.onclick = function(){
+      if (navigator.clipboard && navigator.clipboard.writeText)
+        navigator.clipboard.writeText(input.value).then(function(){report(true);},fallback);
+      else fallback();
+    };
+  }
+  for (var i=0;i<buttons.length;i++)attach(buttons[i]);
+})();
+</script>
+</body></html>
