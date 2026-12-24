@@ -253,3 +253,28 @@ for(const mode of ['web','android'])check(mode,'filmix catalogue denial with noi
     assert.equal(app.played.length,0);
   }finally{app.close();}
 });
+
+// Partial title search must compare complete words, not fragments inside them.
+// Retain plausible sequels in the manual picker, never select them automatically.
+for(const mode of ['web','android'])check(mode,'whole-word catalogue matching',()=>{
+  const app=newApp(mode,'movie',o=>{
+    assert(o.q,'partial titles must not request a detail page');
+    assert.equal(o.host,'kinotron.tv');
+    const titles=['Лісник','Rainforest','Ліс 2','Темний ліс'];
+    o.ok(titles.map((title,i)=>'<div><a class="th-in" href="/filmy/'+(900+i)+'-sample.html">'+title+'</a><span>2023</span></div>').join(''));
+    return true;
+  },{id:99999999,title:'Ліс',original_title:'Forest',release_date:'2023',media_type:'movie'});
+  try{
+    app.prefs.svitlo_beta_us=false;
+    app.prefs.svitlo_beta_kt=true;
+    app.open();
+    assert.equal(app.played.length,0);
+    assert.equal(app.$('.sv-tile').length,0);
+    app.enter('.sv-source');
+    const titles=Array.from(app.menu.items,x=>x.title);
+    assert(!titles.includes('Лісник'),'substring in a longer Ukrainian word');
+    assert(!titles.includes('Rainforest'),'substring in a longer English word');
+    assert(titles.includes('Ліс 2'),'plausible sequel should remain manual');
+    assert(titles.includes('Темний ліс'),'whole word match should remain manual');
+  }finally{app.close();}
+});

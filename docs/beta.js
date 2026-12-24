@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.7 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.8 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.7';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.8';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -388,7 +388,8 @@
       names.forEach(function(n) {
         if(key===n) score=Math.max(score,100);
         else if(key.indexOf(n+' ')===0) score=Math.max(score,65);
-        else if(key.indexOf(n)!==-1) score=Math.max(score,45);
+        // Match complete normalized words only; e.g. Ліс must not match Лісник.
+        else if((' '+key+' ').indexOf(' '+n+' ')!==-1) score=Math.max(score,45);
       });
     });
     if(!trusted(r,card))return Math.min(74,score);
