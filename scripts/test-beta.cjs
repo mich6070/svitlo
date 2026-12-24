@@ -12,7 +12,7 @@ async function test(web,scenario){
   const w=dom.window, $=w.$=require('jquery')(w);
   w.appready=true;
   let menu,view,late,keys,play,opened;
-  const events=[],components={},prefs={},requests=[],pages=[];
+  const events=[],components={},prefs={svitlo_beta_web_player:true},requests=[],pages=[];
   const card={title:'Фільм для тесту',original_title:'Test film',release_date:'2026-02-03'};
   card.source='tmdb';card.id=4321;card.imdb_id='tt1234567';
   const ui=screens.includes(scenario), series=/^voice|^season/.test(scenario);

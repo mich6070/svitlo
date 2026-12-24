@@ -10,7 +10,7 @@ function run(channel,mode,scenario){
   const dom=new JSDOM('<div id="page"><div class="buttons--container"><div class="view--torrent"></div></div></div>',
     {url:'https://app.example.org/',runScripts:'outside-only'});
   const w=dom.window,$=w.$=require('jquery')(w);
-  const prefix='svitlo_'+channel+'_',prefs={};
+  const prefix='svitlo_'+channel+'_',prefs={svitlo_beta_web_player:true};
   let Screen,view,follow,menu,keys,play,screenTitle,focused;
   let registered=0,late;
   const warnings=[];

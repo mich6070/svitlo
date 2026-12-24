@@ -8,10 +8,13 @@ const title='Кіт у капелюсі',year=String(new Date().getFullYear());
 const euPage='/cartoon/123-example-'+year+'.html';
 const movie='https://ashdi.vip/vod/',media='https://media.example.org/example.mp4';
 function run(mode,scenario){
+  const native=scenario.startsWith('native-');
+  if(native)scenario=scenario.slice(7);
   const dom=new JSDOM('<div id="card"><div class="buttons--container"></div></div>',{
     url:'https://example.org/',runScripts:'outside-only'
   });
   const w=dom.window,$=w.$=require('jquery')(w),controllers={},prefs={svitlo_beta_last:'ku'};
+  if(!native)prefs.svitlo_beta_web_player=true;
   const calls=[],pages=[],unknown=[],frames=[];
   let focus,active='content',follow,Component,screen,menu,play,late;
   const solo=scenario.startsWith('only');
@@ -107,6 +110,20 @@ function run(mode,scenario){
     follow({type:'complite',object:{activity:{render:()=>$('#card')}},data:{movie:card}});
     enter('.view--svitlo-beta');
     assert.deepEqual(unknown,[]);assert(!play);assert.deepEqual(frames,[]);
+    if(native){
+      if(scenario.startsWith('quick')){
+        assert(late);assert.equal($('.sv-watch').length,0);late();
+      }
+      assert.equal($('.sv-watch,.sv-overlay,iframe').length,0);
+      if(['shared','noReserve','disabled'].includes(scenario)){
+        assert(!play);assert.match($('.sv-note').text(),/403/);
+        assert(!prefs.svitlo_beta_titles);return;
+      }
+      assert.equal($('.sv-tile').length,1);enter('.sv-tile');
+      if(!play)menu.onSelect(menu.items[0]);
+      assert.equal(play.url,media);assert.equal(play.launch_player,'lampa');assert.deepEqual(frames,[]);
+      return;
+    }
     if(scenario.startsWith('quick')){
       assert(late);assert.equal($('.sv-watch').length,1);assert.equal(focus,$('.sv-watch')[0]);
       enter('.sv-watch');assert.equal(active,'svitlo_beta_frame');
@@ -156,7 +173,7 @@ function run(mode,scenario){
   }finally{w.close();}
 }
 for(const mode of ['web','android'])for(const scenario of [
-  'onlyCartoon','onlyOld','onlyInvalid','shared','different','mixed','late','quickSearch','quickPlayer','disabled','noReserve','limit'
+  'onlyCartoon','onlyOld','onlyInvalid','shared','different','mixed','late','quickSearch','quickPlayer','disabled','noReserve','limit','native-shared','native-noReserve','native-disabled','native-quickSearch','native-quickPlayer','native-different'
 ]){
   try{run(mode,scenario);console.log('PASS',mode,scenario);}
   catch(e){console.error('FAIL',mode,scenario,e);process.exitCode=1;}

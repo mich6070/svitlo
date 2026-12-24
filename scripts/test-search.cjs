@@ -23,7 +23,7 @@ function run(mode,scenario){
   w.appready=true;
   let follow,Screen,view,keys,menu,play;
   const data={title,original_title:english,source:'tmdb',id:1457866,media_type:'movie',release_date:year+'-01-01',external_ids:{imdb_id:id}};
-  const prefs={},searches=[],calls=[],unexpected=[];
+  const prefs={svitlo_beta_web_player:true},searches=[],calls=[],unexpected=[];
   // Use plugin defaults for the two new automatic routes unless explicitly off.
   for(const key of ['us','en','kl','kt','au','uf','at','uk','fm'])prefs['svitlo_beta_'+key]=false;
   const ua=['confirmed','unconfirmed','absentId'].includes(scenario);
