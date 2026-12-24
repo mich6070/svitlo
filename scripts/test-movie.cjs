@@ -1,0 +1,148 @@
+// Exercise both Lampa transports with offline fixtures. No real player requests.
+'use strict';
+const assert = require('node:assert/strict');
+const {JSDOM} = require('jsdom');
+const {newApp,beta} = require('./test-speed.cjs');
+const movies=JSON.parse(beta.match(/var filmIndex = (\[[\s\S]*?\n  \]);/)[1]);
+const sample=t=>({id:+t.tmdb,source:'tmdb',media_type:'movie',title:t.label.split(' / ')[0],original_title:t.alt.split(' / ')[0],release_date:t.year+'-01-01'});
+const wild=movies.find(t=>t.tmdb==='791523');
+const media='https://media.example.org/';
+const direct='file:"[1080p]'+media+'full.mp4,[720p]'+media+'low.mp4"';
+function check(mode,name,test){
+  try{test();console.log('PASS',mode,name);}
+  catch(e){console.error('FAIL',mode,name,e);process.exitCode=1;}
+}
+function run(mode,t,scenario){
+  const app=newApp(mode,'movie',o=>{
+    if(o.host==='uafilm.online'){
+      o.ok('<a href="/movie/sample"><h3>Диволіс</h3><span>Movie 2026</span></a>');return true;
+    }
+  },sample(t));
+  const {$,prefs,enter,played,pick,pending}=app;
+  prefs.svitlo_beta_us=false;
+  prefs.svitlo_beta_uf=true;
+  prefs.svitlo_beta_ua=true;
+  prefs.svitlo_beta_titles=JSON.stringify([{key:'tmdb_movie_'+t.tmdb+'_2026',site:'ua'}]);
+  prefs.svitlo_beta_last='ua';
+  if(scenario==='instant')prefs.svitlo_beta_ask=false;
+  try {
+    app.open();
+    const tiles=$('.sv-film-option');
+    assert.equal(tiles.length,t.players.length,$('.sv-note').text());
+    assert.equal(tiles[0],app.focus,'initial focus');
+    assert.equal(tiles.first().find('.sv-name').text(),'Дивитися фільм');
+    if(tiles.length===2){
+      assert.match(tiles.last().text(),/субтитрами/);
+      assert.equal(tiles.last().find('.sv-num').text(),'CC');
+      app.move('right');assert.equal(app.focus,tiles[1]);
+      app.move('left');assert.equal(app.focus,tiles[0]);
+    }
+    assert.equal($('iframe,.sv-watch,.sv-single').length,0);
+    assert(!app.calls.some(o=>o.host==='zetvideo.net'||o.host==='uafix.net'));
+    assert.equal(played.length,0);
+    enter('.sv-film-option');
+    const first=pending[0];
+    assert(first&&first.host==='zetvideo.net'&&first.path==='/vod/'+t.players[0]);
+    assert.equal(pending.length,1);
+    if(scenario==='stop'){
+      app.menu.onBack();first.ok(direct);assert.equal(played.length,0);assert.equal(app.focus,tiles[0]);return;
+    }
+    if(scenario==='exit'){
+      app.back();first.ok(direct);assert.equal(played.length,0);return;
+    }
+    if(scenario==='denied'||scenario==='unsupported'||scenario==='trailer'){
+      if(scenario==='denied')first.fail(403);
+      else if(scenario==='unsupported')first.ok('<iframe src="https://example.org/watch"></iframe>');
+      else first.ok('file:'+JSON.stringify([{title:'Трейлер',file:media+'preview.mp4'}]));
+      assert.equal(played.length,0);assert.equal($('iframe').length,0);
+      assert.match(app.menu.title,scenario==='denied'?/403/:/не надало потоку/);
+      if(scenario!=='denied')return;
+      assert.equal(pending.length,1);
+      pick('субтитрами');
+      assert.equal(pending[1].path,'/vod/'+t.players[1]);
+      pending[1].ok('file:"'+media+'cc.mp4"');pick('▶');
+      assert.equal(played[0].url,media+'cc.mp4');
+    } else if(scenario==='hls'){
+      first.ok('file:"'+media+'master.m3u8"');
+      assert.equal(pending[1].path,'/master.m3u8');
+      pending[1].ok('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nmid.m3u8');
+      pick('1080');assert.equal(played[0].url,media+'hi.m3u8');
+    } else {
+      first.ok(direct);
+      if(scenario!=='instant'){pick('720');assert.equal(played[0].url,media+'low.mp4');}
+      assert(Object.values(played[0].quality).includes(media+'full.mp4'));
+    }
+    assert.equal(played.length,1);assert.equal(app.playlist.length,1);
+    assert.equal(played[0].episode,undefined);assert.equal(played[0].season,undefined);
+    assert.equal(played[0].timeline.hash,'svitlo_beta__'+t.tmdb+'_2026-01-01_0_');
+    assert.equal($('iframe').length,0);
+    assert(!JSON.stringify(prefs).includes(media));
+  } finally { app.close(); }
+}
+assert.equal(wild.players.length,2);
+for(const mode of ['web','android']){
+  for(const t of movies)check(mode,'movie '+t.tmdb,()=>run(mode,t,'quality'));
+  for(const scenario of ['instant','denied','unsupported','trailer','exit','stop','hls']){
+    check(mode,'movie '+scenario,()=>run(mode,wild,scenario));
+  }
+}
+
+check('guard','movie identity and source preferences',()=>{
+  const dom=new JSDOM('',{runScripts:'outside-only'}),w=dom.window,prefs={};
+  try {
+    w.Lampa={Storage:{get:(k,d)=>prefs[k]??d}};
+    w.eval(beta.replace('  boot();','  Lampa=w.Lampa; w.audit={filmPage,filmTabs,sites};'));
+    const c=sample(wild),{filmPage,filmTabs,sites}=w.audit,uf=sites.find(s=>s.id==='uf');
+    const match=(patch={},q=c.title)=>filmPage(uf,{...c,...patch},q);
+    const r=match();
+    assert(r&&r.filmChoices.length===2);
+    assert(match({},'Wildwood'));assert(match({},'Дика Пуща'));
+    assert(match({id:undefined,imdb_id:wild.imdb}));
+    for(const patch of [{id:99},{imdb_id:'tt1000000'},{id:undefined},{release_date:'1999'},{release_date:''},
+      {media_type:'tv'},{source:'other'},{title:'Нова історія',original_title:'New Story'}])assert(!match(patch),JSON.stringify(patch));
+    assert(!match({},'Інший фільм'));
+    prefs.svitlo_beta_uf=false;assert(!match());
+    prefs.svitlo_beta_uf=true;prefs.svitlo_beta_host_uf='custom.example.org';assert(!match());
+    delete prefs.svitlo_beta_host_uf;
+    const tabs=html=>filmTabs(r,html,c);
+    const film='<title>Диволіс (2026)</title><link rel="canonical" href="'+r.href+'"><h1 id="ftitle">Диволіс</h1>'+
+      '<div class="tabs-sel"><i class="tabs-link">Фільм</i><i class="tabs-link">Трейлер</i></div>'+
+      '<div class="tabs-b video-box"><iframe data-src="https://zetvideo.net/vod/1"></iframe></div>'+
+      '<div class="tabs-b video-box"><iframe src="https://zetvideo.net/vod/2"></iframe></div>'+
+      '<aside><iframe src="https://zetvideo.net/vod/3"></iframe></aside>';
+    assert.equal(tabs(film).length,1);assert(tabs(film)[0].link.endsWith('/1'));
+    assert.equal(tabs(film.replace('2026','2003')).length,0);
+    assert.equal(tabs(film.replace(r.href,'https://uafix.net/films/different/')).length,0);
+    assert.equal(tabs(film.replace('zetvideo.net','unknown.example.org')).length,0);
+    assert.equal(tabs(film.replaceAll('Диволіс','Інша казка')).length,0);
+  } finally { w.close(); }
+});
+
+for(const mode of ['web','android'])for(const scenario of ['valid','remake','ambiguous','denied']){
+  check(mode,'catalogue '+scenario,()=>{
+    const title='Тестова стрічка',href='/films/sample-film/';
+    const entry='<a class="vi-img" href="'+href+'"><div class="vi-title">'+title+'</div></a>';
+    const app=newApp(mode,'movie',o=>{
+      if(o.q){o.ok(entry+(scenario==='ambiguous'?entry.replace('sample-film','other') : ''));return true;}
+      if(o.path===href){
+        if(scenario==='denied'){o.fail(403);return true;}
+        o.ok('<title>'+title+' (фільм '+(scenario==='remake'?'2001':'2025')+')</title>'+
+          '<link rel="canonical" href="https://uafix.net'+href+'"><h1 id="ftitle">'+title+'</h1>'+
+          '<div class="tabs-sel"><b class="tabs-link">Дивитись онлайн</b></div>'+
+          '<div class="tabs-b video-box"><iframe src="https://zetvideo.net/vod/1"></iframe></div>');
+        return true;
+      }
+    },{id:521241,title,release_date:'2025',media_type:'movie'});
+    try{
+      app.prefs.svitlo_beta_us=false;app.prefs.svitlo_beta_uf=true;
+      app.open();
+      assert.equal(app.calls.filter(x=>x.host==='zetvideo.net').length,0);
+      assert.equal(app.calls.filter(x=>x.path===href).length,scenario==='ambiguous'?0:1);
+      assert.equal(app.$('.sv-film-option').length,scenario==='valid'?1:0);
+      if(scenario==='valid'){
+        app.enter('.sv-film-option');app.pending[0].ok(direct);app.pick('720');
+        assert.equal(app.played[0].url,media+'low.mp4');
+      }
+    }finally{app.close();}
+  });
+}

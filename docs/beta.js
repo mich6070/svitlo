@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.1 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.2 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.1';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.2';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -22,7 +22,7 @@
     ['kl','Klon UA','klonua.com','a.card-link__style, a.short-title'],
     ['kt','KinoTron','kinotron.tv','a.th-in, .th-title a'],
     ['au','AnimeUA','animeua.club','a.info, .info-title a'],
-    ['uf','UAFlix','uafix.net','a.sres-wrap, .sres-text a',true],
+    ['uf','UAFlix','uafix.net','a.sres-wrap, .sres-text a, a.vi-img[href]',true],
     ['at','AniTube','anitube.in.ua','.title2 a, .news_title a',false],
     ['uk','UAKino','uakino.best','a.item__title, a.movie-title, .movie-title a, a.movie-img, .movie-item a[href]',false],
     ['ua','UAFilm','uafilm.online','a[href^="/movie/"]',true],
@@ -179,7 +179,7 @@
         var wrap=a.closest&&a.closest('.item,.movie-item');
         if(wrap&&wrap.querySelector('a.item__title'))return;
       }
-      var label=txt(a,'.th-title,.info-title,.card-link__text,h2,h3,.movie-title') ||
+      var label=txt(a,'.vi-title,.th-title,.info-title,.card-link__text,h2,h3,.movie-title') ||
           (img && clean(img.getAttribute('alt'))) || txt(a) || clean(a.getAttribute('title'));
       label=label.replace(/^(?:постер до|дивитися)\s+/i,'').replace(/\s+онлайн.*$/i,'');
       if (!label || label.length>155 || /^(?:додано|дивитися|докладніше|детальніше)$/i.test(label)) return;
@@ -193,6 +193,7 @@
       var range=find(/(\d{1,2}\s*[-–]\s*\d{1,2})\s*сезон/i,info+' '+label);
       var sn=find(/(?:sezon|season)[- ]?(\d{1,2})/i,href)||(range?'':find(/(\d{1,2})\s*сезон/i,info+' '+label));
       var alt=par && par.querySelector ? txt(par,'.th-title-oname,.short_subtitle') : '';
+      if(s.id==='uf'&&a.classList.contains('vi-img')&&img)alt=clean(img.getAttribute('alt'));
       seen[href]=true;
       out.push({site:s,ids:catalogIds(a),href:href,label:label,year:yr,season:sn,range:sn?null:range,alt:alt});
     }
@@ -744,6 +745,8 @@
     ".sv-screen.sv27.sv-movie .sv-summary{-webkit-line-clamp:4;max-height:5.6em}",
     ".sv-screen.sv27.sv-movie .sv-art,.sv-screen.sv27.sv-movie .sv-shade{height:calc(100% + 11em)}",
     ".sv-screen.sv27.sv-movie .sv-shade{background:linear-gradient(90deg,#090d13 28%,rgba(9,13,19,.87) 41%,rgba(9,13,19,.06) 88%),linear-gradient(0deg,#090d13 0%,rgba(9,13,19,.4) 20%,rgba(9,13,19,0) 48%)}",
+    ".sv-screen.sv27 .sv-film-option .sv-num:not(:empty){bottom:1em;left:1em;font-size:.86em;font-weight:700;letter-spacing:.04em;border:.1em solid currentColor;border-radius:.25em;padding:.08em .28em;background:rgba(5,9,14,.6)}",
+    ".sv-screen.sv27 .sv-film-alt .sv-cut img{transform:scale(1.26);transform-origin:right center}",
     ".sv-screen.sv27.sv-single .sv-grid{margin:.85em 0 0}",
     ".sv-screen.sv27.sv-single .sv-tile{display:flex;align-items:center;max-width:100%;width:auto;padding:0}",
     ".sv-screen.sv27.sv-single .sv-tile .sv-cut{position:absolute;left:0;top:0;width:100%;height:100%;padding:0;overflow:visible;transition:none;background:none;transform:none;box-shadow:none}",
@@ -796,6 +799,52 @@
   // Public episode pages indexed from the three UAFlix season listings on 2026-12-23.
   // Page, thumbnail and publisher iframe. Resolve playback only after explicit episode selection.
   var publicIndex={'85021':{"1":{"8":["https://uafix.net/serials/bandi-londona/season-01-episode-08/","/uploads/posts/2025-02/1738664874_633209.jpg","https://zetvideo.net/vod/11560"],"7":["https://uafix.net/serials/bandi-londona/season-01-episode-07/","/uploads/posts/2025-02/1738664795_633208.jpg","https://zetvideo.net/vod/11559"],"6":["https://uafix.net/serials/bandi-londona/season-01-episode-06/","/uploads/posts/2025-02/1738664803_633205.jpg","https://zetvideo.net/vod/11558"],"5":["https://uafix.net/serials/bandi-londona/season-01-episode-05/","/uploads/posts/2025-02/1738664823_633203.jpg","https://zetvideo.net/vod/11557"],"4":["https://uafix.net/serials/bandi-londona/season-01-episode-04/","/uploads/posts/2025-02/1738664762_633198.jpg","https://zetvideo.net/vod/11556"],"3":["https://uafix.net/serials/bandi-londona/season-01-episode-03/","/uploads/posts/2025-02/1738664788_633195.jpg","https://zetvideo.net/vod/11555"],"2":["https://uafix.net/serials/bandi-londona/season-01-episode-02/","/uploads/posts/2025-02/1738664686_633192.jpg","https://zetvideo.net/vod/11554"],"1":["https://uafix.net/serials/bandi-londona/season-01-episode-01/","/uploads/posts/2025-02/1738664446_633190.jpg","https://zetvideo.net/vod/11553"]},"2":{"8":["https://uafix.net/serials/bandi-londona/season-02-episode-08/","/uploads/posts/2025-02/1738665270_1068245.jpg","https://zetvideo.net/vod/12148"],"7":["https://uafix.net/serials/bandi-londona/season-02-episode-07/","/uploads/posts/2025-02/1738665255_1068244.jpg","https://zetvideo.net/vod/12147"],"6":["https://uafix.net/serials/bandi-londona/season-02-episode-06/","/uploads/posts/2025-02/1738665196_1068243.jpg","https://zetvideo.net/vod/12139"],"5":["https://uafix.net/serials/bandi-londona/season-02-episode-05/","/uploads/posts/2025-02/1738665213_1068242.jpg","https://zetvideo.net/vod/12138"],"4":["https://uafix.net/serials/bandi-londona/season-02-episode-04/","/uploads/posts/2025-02/1738665171_1068241.jpg","https://zetvideo.net/vod/11564"],"3":["https://uafix.net/serials/bandi-londona/season-02-episode-03/","/uploads/posts/2025-02/1738665187_1068240.jpg","https://zetvideo.net/vod/11563"],"2":["https://uafix.net/serials/bandi-londona/season-02-episode-02/","/uploads/posts/2025-02/1738665135_1068239.jpg","https://zetvideo.net/vod/11562"],"1":["https://uafix.net/serials/bandi-londona/season-02-episode-01/","/uploads/posts/2025-02/1738665123_633210.jpg","https://zetvideo.net/vod/11561"]},"3":{"8":["https://uafix.net/serials/bandi-londona/season-03-episode-08/","/uploads/posts/2025-03/1742916946_bandi-londona-3-sezon-8-serija.jpg","https://zetvideo.net/vod/13210"],"7":["https://uafix.net/serials/bandi-londona/season-03-episode-07/","/uploads/posts/2025-03/1742916888_bandi-londona-3-sezon-7-serija.jpg","https://zetvideo.net/vod/13209"],"6":["https://uafix.net/serials/bandi-londona/season-03-episode-06/","/uploads/posts/2025-03/1742916863_bandi-londona-3-sezon-6-serija.jpg","https://zetvideo.net/vod/13208"],"5":["https://uafix.net/serials/bandi-londona/season-03-episode-05/","/uploads/posts/2025-03/1742916815_bandi-londona-3-sezon-5-serija.jpg","https://zetvideo.net/vod/13207"],"4":["https://uafix.net/serials/bandi-londona/season-03-episode-04/","/uploads/posts/2025-03/1742808137_bandi-londona-3-sezon-4-serija.jpg","https://zetvideo.net/vod/13206"],"3":["https://uafix.net/serials/bandi-londona/season-03-episode-03/","/uploads/posts/2025-03/1742724666_bandi-londona-3-sezon-3-serija.jpg","https://zetvideo.net/vod/13099"],"2":["https://uafix.net/serials/bandi-londona/season-03-episode-02/","/uploads/posts/2025-03/1742677936_bandi-londona-3-sezon-2-serija.jpg","https://zetvideo.net/vod/13098"],"1":["https://uafix.net/serials/bandi-londona/season-03-episode-01/","/uploads/posts/2025-03/1742677734_bandi-londona-3-sezon-1-serija.jpg","https://zetvideo.net/vod/13095"]}}};
+  // Public UAFlix title cards verified on 2026-12-24. Identifiers point to the
+  // publisher's displayed options, not stream URLs. Only OK resolves a choice.
+  var filmIndex = [
+    {"tmdb":"791523","imdb":"tt2056785","label":"Диволіс / Дика Пуща / Вайлдвуд","alt":"Wildwood","year":"2026","path":"/cartoons/duvolis/","players":["77685","76730"]},
+    {"tmdb":"1117898","imdb":"tt2321555","label":"Кіт у капелюсі","alt":"The Cat in the Hat","year":"2026","path":"/cartoons/kyt-kapeljux/","players":["77786"]},
+    {"tmdb":"1457866","imdb":"tt36408401","label":"Нові злощасні пригоди Кліффа Бута","alt":"The Adventures of Cliff Booth / The Further Mis-Adventures of Cliff Booth","year":"2026","path":"/films/prugodu-kliffa-buta/","players":["77977","77978"]},
+    {"tmdb":"1623160","imdb":"tt38973703","label":"Від чужого імені","alt":"En nombre de otro / Proxies","year":"2026","path":"/films/wyd-chyjoho-imeny1/","players":["77073","77074"]}
+  ];
+  function filmPage(s,card,q){
+    if(s.id!=='uf'||host(s)!==s.domain||isSeries(card)||!isOn('uf',true))return;
+    var tmdb=String(card.tmdb_id||((!card.source||card.source==='tmdb')&&card.id)||'');
+    var imdb=String(card.imdb_id||(card.external_ids||{}).imdb_id||'');
+    var y=year(card.release_date||card.year);
+    var item=filmIndex.filter(function(t){
+      if(t.year!==y||(tmdb&&tmdb!==t.tmdb)||(imdb&&imdb!==t.imdb))return false;
+      if(tmdb!==t.tmdb&&imdb!==t.imdb)return false;
+      // An edited query must not silently reopen a different title.
+      return named(t,{title:card.title,original_title:card.original_title})&&named(t,{title:q});
+    })[0];
+    if(!item)return;
+    return {site:s,label:item.label,alt:item.alt,kind:'movie',year:y,href:'https://'+s.domain+item.path,
+      ids:{tmdb:item.tmdb,imdb:item.imdb},filmChoices:item.players.map(function(id,i){
+        return {link:'https://zetvideo.net/vod/'+id,label:i?'Версія із субтитрами':'Дивитися фільм'};
+      }).filter(function(option){return isUaPlayer(option.link);})};
+  }
+  // Recognize the same layout on other public UAFlix title cards. Restrict
+  // the lookup to the main film tabs, excluding trailers and recommendations.
+  function filmTabs(r,body,card){
+    if(r.site.id!=='uf'||host(r.site)!==r.site.domain||isSeries(card)||
+       !/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(r.href))return [];
+    var el=doc(body),canonical=el.querySelector('link[rel="canonical"]');
+    var label=txt(el,'h1#ftitle'),alt=txt(el,'.eng-rus'),y=year(txt(el,'title'));
+    if(!canonical||url(canonical.getAttribute('href'),r.href)!==r.href||
+       !label||!y||y!==year(card.release_date||card.year)||!named({label:label,alt:alt},card))return [];
+    var tabs=el.querySelectorAll('.tabs-sel .tabs-link'),out=[],seen={};
+    each(el,'.tabs-b.video-box',function(box,i){
+      var iframe=box.querySelector('iframe'),tab=tabs[i];
+      if(!iframe||!tab||out.length>=4)return;
+      var link=url(iframe.getAttribute('data-src')||iframe.getAttribute('src'),r.href);
+      var name=clean(tab.textContent);
+      if(!isUaPlayer(link)||seen[link]||!name||/трейлер|trailer|тизер/i.test(name))return;
+      seen[link]=true;
+      out.push({link:link,label:/субтитр/i.test(name)?'Версія із субтитрами':i?name:'Дивитися фільм'});
+    });
+    return out;
+  }
   function episodeIndex(card){
     if(String(card.id)!=='85021'||!(norm(card.original_name)==='gangs of london'||norm(card.name)==='банди лондона'))return null;
     return publicIndex[String(card.id)];
@@ -1329,7 +1378,7 @@
         if(!directByNum[v.num])items.push(v);
       });
       items.sort(function(a,b){return a.num-b.num;});
-      var single=!series&&items.length===1;
+      var single=!series&&!page.filmChoices&&items.length===1;
       root.toggleClass('sv-single',single).removeClass('sv-problem');
       var name=channel?page.site.name:'UAFlix';
       controls(name,choices,!channel && extras.length?extras[0].web.replace(/season-\d+-episode-\d+\/$/,'sezon-'+selected+'/'):'');
@@ -1346,13 +1395,20 @@
         el.attr('data-episode',x.num).find('.sv-num').text(series?x.num:'');
         $('<div class="sv-play"></div>').html(glyph('play')).appendTo(el.find('.sv-cut'));
         var title=series?'Серія '+x.num:single?'Дивитися фільм':x.label;
-        el.data('sv-label',x.label==='Відтворити'?'':x.label);
+        el.data('sv-label',page.filmChoices||x.label==='Відтворити'?'':x.label);
         badges(el,topFormat(x.formats),x.ua);
         el.find('.sv-name').text(title);
         var src=x.web?'UAFlix':name,meta=[series?'Сезон '+selected:'',src,!series&&card.runtime?card.runtime+' хв':''].filter(Boolean).join(' · ');
         el.find('.sv-meta').text(meta);
         var linkedItem=linkedByNum[x.num];
         var thumb=x.still||(linkedItem&&linkedItem.still)||'';
+        if(page.filmChoices){
+          el.addClass('sv-film-option').attr('aria-label',title+' · UAFlix · Lampa');
+          el.find('.sv-meta').text(meta+' · Lampa');
+          if(/субтитр/i.test(title))el.find('.sv-num').text('CC').attr('aria-hidden','true');
+          if(tiles.length)el.addClass('sv-film-alt').find('.sv-cut img').css('object-position','78% 45%');
+          meta+=' · Lampa';
+        }
         if(!single)picture(el.find('img'),[thumb,backdrop,imagePath(card.poster_path,'w500')]);
         tiles.push({num:x.num,el:el,meta:meta,fallback:thumb});
         if(!missingSeason&&x.num===wanted)preferred=el[0];
@@ -1383,6 +1439,14 @@
       if(running)restore();
       if(self.loadSeason)self.loadSeason(selected);
     }
+    this.filmOptions=function(r,select){
+      self.loadSeason=null;external=null;page=r;chosen='';selected=1;
+      var items=r.filmChoices.map(function(option,i){
+        return {num:i+1,label:option.label,play:function(back,token){select(option,back,token);}};
+      });
+      groups={1:[{title:'UAFlix',voice:'',host:'zetvideo.net',items:items}]};
+      draw();
+    };
     this.display=function(r,found,quality,manual,multiple){
       if(page&&page!==r)keepEpisode();
       self.loadSeason=null;external=r.score>=75?episodeIndex(card):null;page=r;groups={};chosen='';
@@ -1792,7 +1856,7 @@
       function weight(r){
         var key=r.site.id;
         if(!automatic(r))return r.score<75?r.score:75;
-        return r.score+(prior.site===key?15:preferred===key?9:0)+(inBrowser()&&(key==='us'||key==='en')?5:0)-
+        return r.score+(r.filmChoices?45:0)+(prior.site===key?15:preferred===key?9:0)+(inBrowser()&&(key==='us'||key==='en')?5:0)-
           (history[key]?35:0)+(target.season && +r.season===+target.season?10:0);
       }
       results.sort(function(a,b){
@@ -1886,6 +1950,7 @@
       function row(r){
         var details=[r.site.name,r.year,r.season?'Сезон '+r.season:r.range?'Сезони '+r.range:''].filter(Boolean);
         if(r.guide)details.push('Список серій');
+        if(r.filmChoices)details.push('Варіанти фільму · '+r.filmChoices.length);
         if(r.issue)details.push(r.issue);
         if(history[r.site.id]&&!r.issue)details.push('Картку знайдено · відео недоступне');
         var issue=conflict(r,card);
@@ -1939,7 +2004,9 @@
       enabledCount=enabled.length;
       if(!enabled.length)return show();
       if(!q)return edit();
-      var priorSite=choicesForTitle(card).site;
+      var indexedFilm=filmPage(sites[5],card,q);
+      if(indexedFilm)enabled=[sites[5]].concat(enabled.filter(function(s){return s.id!=='uf';}));
+      var priorSite=indexedFilm?'uf':choicesForTitle(card).site;
       var closed=false,opened=false,grace=null,seen={},responded={};
       var background=view?{loading:function(){},available:function(){return !closed && view.available();}}:null;
       function discard(){
@@ -2015,6 +2082,7 @@
             var d=host(s),all=[],visited={},allCached=true,checked=false;
             if(!d)return complete(s,'хибна адреса',[]);
             progressState[s.id]='Пошук…';
+            if(s.id==='uf'&&indexedFilm)return complete(s,'',[indexedFilm]);
             if(s.id==='ku')return lookupRecent(request,refresh!==false,complete);
             if((view||s.id!=='uf')&&lookupShortSeries(s,card,title,target,request,complete))return;
             function exact(row){
@@ -2037,6 +2105,28 @@
                     return collect(index+1);
                   }
                   complete(s,err&&!all.length?err:'',all,allCached);
+                }
+                // UAFlix lists some movies without the year. Only inspect a
+                // single unambiguous title card, never a player during search.
+                if(!err&&!checked&&s.id==='uf'&&d===s.domain&&cardYear&&!isSeries(card)&&!all.some(exact)){
+                  var films=all.filter(function(row){
+                    return !row.year&&trusted(row,card)&&named(row,card)&&named(row,{title:q})&&
+                      /^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(row.href);
+                  });
+                  if(films.length===1){
+                    checked=true;
+                    var film=films[0];
+                    return request(film.href,'https://'+d+'/',function(problem,body){
+                      if(closed)return;
+                      if(problem)return complete(s,problem,all,false);
+                      var variants=[];
+                      try{variants=filmTabs(film,body,card);}catch(ignore){}
+                      if(variants.length){
+                        film.year=cardYear;film.kind='movie';film.filmChoices=variants;
+                      }
+                      finishSite();
+                    });
+                  }
                 }
                 var imdb=card.imdb_id||(card.external_ids||{}).imdb_id;
                 if(!err&&!checked&&s.id==='ua'&&d===s.domain&&cardYear&&!isSeries(card)&&
@@ -2088,6 +2178,10 @@
         view.clearExtras();
         if(view.busyStop)view.busyStop();
         view.openEpisode=function(x,sn,restore,token,next){episodePlayer(view,x,sn,restore,name,quality,token,next);};
+      }
+      if(r.filmChoices&&r.filmChoices.length){
+        last=r.href;
+        return movieOptions();
       }
       if(view && r.guide){
         if(host(r.site)!==r.site.domain)return search();
@@ -2165,6 +2259,14 @@
             var verified=false;
             try{verified=checkSeriesPage(r,body);}catch(ignore){}
             if(!verified)return finish(function(){fallback('Картка серіалу змінилася');});
+          }
+          if(r.site.id==='uf' && !isSeries(card)){
+            var options=[];
+            try{options=filmTabs(r,body,card);}catch(ignore){}
+            if(options.length){
+              r.filmChoices=options;
+              return finish(movieOptions);
+            }
           }
           if(view && r.site.id==='uf' && /\/serials\//.test(r.href)){
             var web=publicEpisodes(body,r.href),stored=linkedRow();
@@ -2286,6 +2388,72 @@
           launchNext();launchNext();
         });
       },auto&&view?quickWatch():null);
+      function movieOptions(){
+        progressState.uf='Картка UAFlix · варіантів '+r.filmChoices.length;
+        if(view)return view.filmOptions(r,openMovie);
+        menu(r.label,r.filmChoices.map(function(option){
+          return entry(option.label,'UAFlix · Lampa',function(){openMovie(option,movieOptions);});
+        }),show);
+      }
+      function openMovie(option,back,token){
+        function current(){
+          return isOn('uf',true)&&host(r.site)===r.site.domain&&isUaPlayer(option.link)&&
+            (!view||(view.available()&&view.render(true).contains(token)));
+        }
+        if(!current())return show();
+        function unavailable(error){
+          if(!current())return;
+          var message=error||'Джерело не надало потоку для Lampa';
+          r.issue='UAFlix · '+message;
+          progressState.uf='Плеєр · '+message;
+          var rows=[];
+          r.filmChoices.forEach(function(other,i){
+            if(other===option)return;
+            rows.push(entry(other.label,'UAFlix · інший варіант фільму',function(){
+              if(view){
+                var tile=$(view.render(true)).find('.sv-film-option').eq(i);
+                if(tile.length)tile.trigger('hover:enter');
+              }else openMovie(other,back);
+            }));
+          });
+          rows.push(entry('Інші джерела','Перевірити збіги для цього фільму',show));
+          if(view)rows.push(entry('Вбудований плеєр UAFlix','Керування плеєром джерела',function(){
+            if(current())playerWindow(view,option.link,r.label,back);
+          }));
+          rows.push(entry('Назад до фільму','',back));
+          menu('UAFlix · '+message,rows,back);
+        }
+        busy('UAFlix · перевіряю відео для Lampa',back,function(request,finish){
+          request(option.link,'https://uafix.net/',function(err,text){
+            var nodes=[];
+            if(!err)try{nodes=readPlayer(text,option.link);}catch(ignore){}
+            finish(function(){
+              if(!current())return;
+              var picks=[];
+              function scan(items,path){
+                items.forEach(function(n){
+                  if(/трейлер|trailer|тизер|teaser|серія|episode|сезон|season/i.test(n.label+' '+(n.url||'')))return;
+                  if(n.nodes)scan(n.nodes,path.concat(n.label));
+                  else if(n.url)picks.push({node:n,path:path});
+                });
+              }
+              scan(nodes,[]);
+              if(!picks.length)return unavailable(err);
+              delete r.issue;progressState.uf='Дані для плеєра Lampa отримано';
+              function select(it){
+                if(!current())return;
+                var n=it.node,leaf={url:n.url,formats:n.formats,backups:n.backups,subtitles:n.subtitles,label:'Відтворити'};
+                var audio=uaAudio(it.path.concat(n.label).join(' '));
+                quality({base:option.link},leaf,[leaf],[],back,null,token,audio);
+              }
+              if(picks.length===1)return select(picks[0]);
+              menu('Вибери озвучення',picks.map(function(it){
+                return entry(it.path.concat(it.node.label).join(' · '),'UAFlix',function(){select(it);});
+              }),back);
+            });
+          });
+        },null,view);
+      }
       function browse(p,nodes,path,back) {
         var here=function(){browse(p,nodes,path,back);};
         var rows=nodes.map(function(n) {

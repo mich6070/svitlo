@@ -9,12 +9,12 @@ const player=i=>'https://hdvbua.pro/embed/'+i;
 const frame=i=>'<iframe src="'+player(i)+'"></iframe>';
 const leaf=i=>'file:"'+media+i+'.mp4"';
 const list=(n)=>Array.from({length:n},(_,i)=>frame(i+1)).join('');
-function newApp(mode,scenario,serve){
+function newApp(mode,scenario,serve,movie){
   const dom=new JSDOM('<main><div class="buttons--container"></div></main>',{url:'https://app.example.org/',runScripts:'outside-only'});
   const w=dom.window,$=w.$=require('jquery')(w),controllers={},events=[],pending=[],calls=[],played=[],notified=[];
   const uf=scenario.startsWith('uf'),tv=uf||scenario.startsWith('tv');
   const prefs={},card=tv?{name:title,media_type:'tv',first_air_date:'2023'}:{title,media_type:'movie',release_date:'2023'};
-  Object.assign(card,{id:553133,source:'tmdb'});
+  Object.assign(card,{id:553133,source:'tmdb'},movie);
   for(const id of ['us','en','kt','uf','fm','au','uk','at','ku','eu','kl','ua'])prefs['svitlo_beta_'+id]=id===(uf?'uf':'us');
   let screen,C,focus,active='content',menu,playlist;
   function respond(raw,ok,fail,net){
@@ -49,7 +49,7 @@ function newApp(mode,scenario,serve){
   w.eval(beta);
   events[0]({type:'complite',object:{activity:{render:()=>$('main')}},data:{movie:card}});
   return {$,w,card,prefs,enter,pick,pending,calls,played,notified,open:()=>enter('.view--svitlo-beta'),
-    back:()=>controllers.content.back(),get screen(){return screen;},get focus(){return focus;},get menu(){return menu;},
+    move:dir=>controllers.content[dir](),back:()=>controllers.content.back(),get screen(){return screen;},get focus(){return focus;},get menu(){return menu;},
     get playlist(){return playlist;},close:()=>{if(screen?.available())screen.destroy();w.close();}};
 }
 async function measure(mode){
@@ -70,7 +70,7 @@ async function measure(mode){
     console.log('BENCH',mode,'first answer to usable card',Math.round(at),'ms','before slow reply',early);
   }finally{app.close()}
 }
-if(process.env.SV_BENCH)Promise.all(['web','android'].map(measure)).catch(e=>{console.error(e);process.exitCode=1});
+if(require.main===module&&process.env.SV_BENCH)Promise.all(['web','android'].map(measure)).catch(e=>{console.error(e);process.exitCode=1});
 
 function verified(app,mode){
   if(mode==='web')assert(!app.w.AndroidJS);
@@ -256,4 +256,5 @@ async function main(){
     }catch(e){console.error('FAIL',mode,name,e);process.exitCode=1;}
   }
 }
-if(!process.env.SV_BENCH)main();
+module.exports={newApp,beta};
+if(require.main===module&&!process.env.SV_BENCH)main();
