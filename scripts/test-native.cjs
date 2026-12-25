@@ -196,7 +196,7 @@ function queue(mode,scenario){
       assert.equal($(app.focus).attr('data-episode'),'2');
       assert.match(notified.join(' '),['blocked','hlsBlocked'].includes(scenario)?/403/:['signin','pageLogin'].includes(scenario)?/авторизац/:scenario==='other'||scenario==='ambiguous'?/озвучення/:/не знайдено/);
       assert.equal(pbus.count()+vbus.count(),0);assert.equal($('iframe').length,0);
-      if(['blocked','pageLogin'].includes(scenario)){assert.equal(count('/vod/2'),0);assert.equal(count(route(2)),1);}
+      if(['blocked','pageLogin'].includes(scenario)){assert.equal(count('/vod/2'),0);assert.equal(count(route(2)),2,'prefetch failure must not be cached');}
       return;
     }
     assert.equal(count(route(2)),1);

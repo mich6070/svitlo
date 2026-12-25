@@ -169,7 +169,7 @@ for(const mode of ['web','android'])for(const scenario of ['valid','remake','amb
 }
 
 // Filmix is a catalogue source: no playback URL is inferred or fetched from /play/.
-for(const mode of ['web','android'])for(const scenario of ['match','alias','short','wrongYear','blocked','manual','fallback','legacy','unsafe']){
+for(const mode of ['web','android'])for(const scenario of ['match','alias','short','wrongYear','blocked','noPaste','fallback','legacy','unsafe']){
   check(mode,'filmix '+scenario,()=>{
     const title='Довженко. Перший погляд',original='Dovzhenko: First Look',href='https://filmix.gg/play/188149';
     const queries=[],opened=[];
@@ -177,7 +177,7 @@ for(const mode of ['web','android'])for(const scenario of ['match','alias','shor
       if(o.host==='filmix.gg'){
         if(o.q){
           queries.push(o.q);
-          if(scenario==='blocked'||scenario==='manual'){o.fail(403);return true;}
+          if(scenario==='blocked'||scenario==='noPaste'){o.fail(403);return true;}
           const row={title:scenario==='alias'?original:title,year:scenario==='wrongYear'?2001:2026,link:scenario==='legacy'?'/filmy/188149-example.html':scenario==='unsafe'?'https://other.example.org/play/188149':href};
           o.ok(JSON.stringify({posts:(scenario==='alias'&&o.q===title)||(scenario==='short'&&o.q!=='Довженко')?[]:[row]}));return true;
         }
@@ -206,15 +206,18 @@ for(const mode of ['web','android'])for(const scenario of ['match','alias','shor
         assert.equal(app.$('.sv-switch').text(),'Відкрити Filmix');
         assert.deepEqual(opened,[]);
         app.enter('.sv-switch');assert.deepEqual(opened,[scenario==='legacy'?'https://filmix.gg/filmy/188149-example.html':href]);
-      }else if(scenario==='manual'){
-        app.enter('.sv-source');app.pick('Вставити адресу картки');assert(typeof paste==='function');paste(href);
-        assert.match(app.menu.title,/адреса картки/);
-        assert.deepEqual(opened,[]);app.pick('Відкрити Filmix');assert.deepEqual(opened,[href]);
+      }else if(scenario==='noPaste'){
+        app.enter('.sv-source');
+        assert(!app.menu.items.some(x=>/Вставити|адресу картки/i.test(x.title)));
+        app.pick('Filmix · пошук');
+        assert(!app.menu.items.some(x=>/Вставити|адресу картки/i.test(x.title)));
+        const before=queries.length;
+        app.pick('Змінити запит');assert(typeof paste==='function');paste(href);
+        assert.equal(queries.length,before);assert.deepEqual(opened,[]);
       }else if(scenario==='wrongYear'||scenario==='unsafe'||scenario==='blocked'){
-        assert.equal(app.$('.sv-switch').length,scenario==='blocked'?1:0);
+        assert.equal(app.$('.sv-switch').length,0);
         assert(!app.$('.sv-note').text().includes('Картка Filmix знайдена'));
         if(scenario==='blocked'){
-          assert.equal(app.$('.sv-switch').text(),'Вставити адресу Filmix');
           assert.match(app.$('.sv-note').text(),/Filmix · каталог недоступний \(HTTP 403\)/);
           app.enter('.sv-opts');app.pick('Джерела й діагностика');
           assert.match(app.menu.items.find(x=>x.title.endsWith('Filmix')).subtitle,/403/);
@@ -248,8 +251,9 @@ for(const mode of ['web','android'])check(mode,'filmix catalogue denial with noi
     assert.equal(queries.filter(x=>x[0]==='filmix.gg').length,1);
     app.enter('.sv-source');assert(!app.menu.items.some(x=>/Чорна Діра|Інші збіги/.test(x.title)));
     assert.match(app.menu.items.find(x=>x.title==='Filmix · пошук').subtitle,/403/);
-    app.menu.onBack();app.enter('.sv-switch');assert(typeof paste==='function');
-    paste('https://filmix.gg/play/188149');app.pick('Відкрити Filmix');assert.deepEqual(open,['https://filmix.gg/play/188149']);
+    assert(!app.menu.items.some(x=>/Вставити|адресу картки/i.test(x.title)));
+    app.menu.onBack();assert.equal(app.$('.sv-switch').length,0);
+    assert.equal(paste,undefined);assert.deepEqual(open,[]);
     assert.equal(app.played.length,0);
   }finally{app.close();}
 });
@@ -367,11 +371,12 @@ for(const mode of ['web','android'])for(const scenario of ['blocked','brokenHls'
       if(scenario==='brokenHls'){
         pending[0].ok('file:"'+media+'failed.m3u8"');pending[1].ok('<html>not a playlist</html>');
       }else pending[0].fail(403);
-      assert(!played.length);assert(!app.calls.some(o=>o.host==='ashdi.vip'));
+      assert(!played.length);
       if(scenario==='disabled'||scenario==='remake'){
+        assert(!app.calls.some(o=>o.host==='ashdi.vip'));
         assert(!app.menu.items.some(i=>i.title.includes('Перевірити · UAFilm')));return;
       }
-      pick('Перевірити · UAFilm');
+      assert.equal(app.$('.sv-source span').text(),'UAFilm','continue to next exact source automatically');
       enter('.sv-tile');pick('▶');assert.equal(played[0].url,media+'film.mp4');
       assert.equal(played[0].launch_player,'lampa');assert(!app.$('iframe').length);
     }finally{app.close();}

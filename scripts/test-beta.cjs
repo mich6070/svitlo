@@ -113,7 +113,7 @@ async function test(web,scenario){
   }
   w.open=()=>{opened=true;};
   w.Lampa={
-    Input:{edit:(args,cb)=>cb(scenario==='kuBad'?'https://kinoukr.tv.example.org/1-test.html':'https://kinoukr.tv/42-test.html')},
+    Input:{edit:(args,cb)=>cb(scenario==='kuLinkQuery'?'https://kinoukr.tv.example.org/1-test.html':'https://kinoukr.tv/42-test.html')},
     Listener:{follow:(k,f)=>events.push(f)},
     Storage:{get:(k,d)=>prefs[k]??d,set:(k,v)=>prefs[k]=v},
     Select:{show:m=>menu=m,hide:()=>menu=null,opened:()=>!!menu},
@@ -255,23 +255,25 @@ async function test(web,scenario){
     }else if(ku){
       assert(!requests.some(([h])=>h==='kinoukr.tv'));
       $('.sv-source').trigger('hover:enter');
-      if(scenario==='kuDisabled'||scenario==='kuBad'||scenario==='kuPaste'){
-        if(scenario==='kuDisabled')assert(!menu.items.some(it=>it.title.includes('KinoUkr')));
-        pick('Вставити адресу');
-        if(scenario!=='kuPaste'){
-          assert(!requests.some(([h])=>h==='kinoukr.tv'));
-          assert(menu.items.some(it=>it.title==='Ввести ще раз'));return;
-        }
-      }else{
-        pick('KinoUkr');pick(card.title);
+      assert(!menu.items.some(it=>/Вставити|адресу картки/i.test(it.title)));
+      if(scenario==='kuDisabled'){
+        assert(!menu.items.some(it=>it.title.includes('KinoUkr')));return;
       }
+      if(scenario==='kuLinkQuery'){
+        const n=requests.length;
+        pick('Змінити запит');assert.equal(requests.length,n);return;
+      }
+      pick('KinoUkr');
+      assert(!menu.items.some(it=>/Вставити|адресу картки/i.test(it.title)));
+      if(scenario==='kuNoPaste'){assert(!requests.some(([h])=>h==='ashdi.vip'));return;}
+      pick(card.title);
       if(scenario==='kuYear'){
         assert(!menu.items.some(it=>it.title.startsWith('Відкрити плеєри')));
         assert(!requests.some(([h])=>h==='ashdi.vip'));return;
       }
       pick('Відкрити плеєри');
       assert($('.sv-source').text().includes('KinoUkr'));
-      assert.equal(requests.filter(([h])=>h==='kinoukr.tv').length,scenario==='kuPaste'?1:2);
+      assert.equal(requests.filter(([h])=>h==='kinoukr.tv').length,2);
       if(scenario==='kuFallback')assert.equal($('.sv-inline').length,1);
       else{
         $('.sv-tile').first().trigger('hover:enter');
@@ -288,7 +290,9 @@ async function test(web,scenario){
       keys.back();late();await wait(350);
       assert.equal($('.sv-screen').length,0);assert.equal(pages.length,0);
     }else if(['remake','unknown','partial','wrongId','wrongImdb'].includes(scenario)){
-      assert.equal(pages.length,0);
+      if(scenario==='unknown')assert.deepEqual(pages,[second],'only inspect the candidate missing its year');
+      else assert.equal(pages.length,0);
+      assert.equal(count('hdvbua.pro'),0,'a card without confirmed year must not load any player');
       $('.sv-source').trigger('hover:enter');
       assert(menu.items.some(v=>v.title.startsWith(card.title)));
     }else if(['disabled','noReserve'].includes(scenario)){
@@ -323,7 +327,7 @@ async function test(web,scenario){
   }finally{w.close();}
 }
 (async()=>{
-  for(const web of [true,false])for(const scenario of [...screens,'autoKuOK','autoKuYear','autoKuTV','autoKuOff','uaExtra','uaError','ukShape','cacheRefresh','cacheExpired','cacheDisabled','cacheYear','cacheFailure','kuRecent','kuPaste','kuDisabled','kuFallback','kuYear','kuBad','fast','reserveFrame','coexist','wrongId','wrongImdb','rightId','original','remake','unknown','partial','disabled','legacyDisabled','noReserve','slow','late','back','cancel']){
+  for(const web of [true,false])for(const scenario of [...screens,'autoKuOK','autoKuYear','autoKuTV','autoKuOff','uaExtra','uaError','ukShape','cacheRefresh','cacheExpired','cacheDisabled','cacheYear','cacheFailure','kuRecent','kuNoPaste','kuDisabled','kuFallback','kuYear','kuLinkQuery','fast','reserveFrame','coexist','wrongId','wrongImdb','rightId','original','remake','unknown','partial','disabled','legacyDisabled','noReserve','slow','late','back','cancel']){
     await test(web,scenario);console.log('PASS',web?'web':'android',scenario);
   }
 })().catch(err=>{console.error(err);process.exitCode=1});

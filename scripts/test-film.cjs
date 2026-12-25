@@ -132,11 +132,9 @@ function run(mode,scenario){
         menu.onBack();assert.deepEqual(pages,['kt']);assert.deepEqual(calls,[]);return;
       }
       if(scenario==='limit'){
-        assert.deepEqual(calls,['101','102','103']);
-        assert.match($('.sv-note').text(),/3 з 4/);
-        assert.equal($('.sv-switch').text(),'Перевірити · UAKino.eu');
-        enter('.sv-switch');assert.deepEqual(calls,['101','102','103','104']);
+        assert.deepEqual(calls,['101','102','103','104']);
         assert.deepEqual(pages,['ku','kl','ua','eu']);
+        assert.equal($('.sv-switch').length,0);
       }
       if(['shared','noReserve','disabled'].includes(scenario)){
         assert(!play);assert.match($('.sv-note').text(),/403/);
@@ -159,15 +157,15 @@ function run(mode,scenario){
     if(['onlyOld','onlyInvalid'].includes(scenario)){
       assert.deepEqual(calls,[]);assert.deepEqual(pages,[]);assert.equal($('.sv-watch').length,0);return;
     }
-    if(['shared','disabled','noReserve','limit'].includes(scenario)){
-      assert.deepEqual(calls,scenario==='limit'?['101','102','103']:['101']);
+    if(scenario==='limit'){
+      assert.deepEqual(calls,['101','102','103','104']);assert.equal($('.sv-tile').length,1);
+      assert.equal($('.sv-watch').length,0);return;
+    }
+    if(['shared','disabled','noReserve'].includes(scenario)){
+      assert.deepEqual(calls,['101']);
       assert.equal($('.sv-watch').text(),'Дивитися тут');assert.equal(focus,$('.sv-watch')[0]);
       assert.match($('.sv-note').text(),/Вбудований плеєр KinoUkr/);
       assert.doesNotMatch($('.sv-note').text(),/403|перевірено/);
-      if(scenario==='limit'){
-        assert.match($('.sv-switch').text(),/UAKino.eu/);enter('.sv-switch');
-        assert.deepEqual(calls,['101','102','103','104']);assert.equal($('.sv-tile').length,1);return;
-      }
       if(scenario==='noReserve'){assert.deepEqual(pages,['ku']);return;}
       if(scenario==='disabled')assert(!pages.includes('eu'));
       enter('.sv-watch');

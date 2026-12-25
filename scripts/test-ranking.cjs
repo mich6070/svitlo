@@ -1,0 +1,252 @@
+// Catalogue and playback regressions. The markup below is synthetic. No real
+// videos, accounts, test pages or remote servers are required.
+'use strict';
+const assert=require('node:assert/strict');
+const {newApp}=require('./test-speed.cjs');
+const media='https://media.example.org/',title='Тест швидкості';
+const file=n=>'file:"'+media+n+'.mp4"';
+const embed=n=>'<iframe src="https://zetvideo.net/vod/'+n+'"></iframe>';
+const result=(cls,n,text,meta,attrs='')=>'<div><a class="'+cls+'" href="/'+n+'-demo.html" '+attrs+'>'+text+'</a><span>'+meta+'</span></div>';
+const direct=n=>'<video src="/'+n+'.mp4"></video>';
+const seasons=n=>'file:'+JSON.stringify(Array.from({length:n},(_,i)=>({title:'Сезон '+(i+1),folder:[{title:'Серія 1',file:media+(i+1)+'.mp4'}]})));
+const provider=a=>a.$('.sv-source span').first().text();
+function enable(a,...ids){
+  for(const id of ids)a.prefs['svitlo_beta_'+id]=true;
+  a.prefs.svitlo_beta_ku_auto=false;
+}
+function regression(mode,scenario){
+  const known=scenario==='known'||scenario==='playerDenied',page=n=>'/serials/demo/season-01-episode-0'+n+'/';
+  let failed=false;
+  const a=newApp(mode,'ufRegression',o=>{
+    if(o.q)return;
+    if(o.path==='/serials/demo/'){o.ok([1,2].map(n=>'<a href="'+page(n)+'">Серія '+n+'</a>').join(''));return true;}
+    if(o.path==='/serials/bandi-londona/'){o.ok('<p>Дані серіалу</p>');return true;}
+    if(o.host==='zetvideo.net'){
+      if(scenario==='playerDenied')o.fail(403);
+      else o.ok(file('episode'));
+      return true;
+    }
+    if(o.path.includes('episode-')){
+      if(known||o.path===page(2)&&(!failed||scenario==='denied')){failed=true;o.fail(403);}
+      else o.ok(embed(1));
+      return true;
+    }
+  },known?{name:'Банди Лондона',original_name:'Gangs of London',first_air_date:'2020',id:85021}:null);
+  try{
+    a.prefs.svitlo_beta_ask=false;
+    if(known)a.prefs.svitlo_beta_season_85021=3;
+    a.open();
+    if(known){
+      a.enter('[data-episode="6"]');
+      assert(!a.calls.some(o=>o.path.includes('episode-')),'do not refetch a known player page');
+      assert.equal(a.calls.filter(o=>o.host==='zetvideo.net').length,1);
+      if(scenario==='playerDenied'){assert(!a.played.length);assert.match(a.menu.title,/403/);return;}
+      assert.equal(a.played[0].episode,6);assert.equal(a.played[0].season,3);return;
+    }
+    a.enter('[data-episode="1"]');assert.equal(a.played.length,1);assert(failed);
+    a.enter('[data-episode="2"]');
+    assert.equal(a.calls.filter(o=>o.path===page(2)).length,2);
+    if(scenario==='denied'){assert.equal(a.played.length,1);assert.match(a.menu.title,/403/);return;}
+    assert.equal(a.played[1].episode,2);
+  }finally{a.close();}
+}
+function series(mode,scenario){
+  const separate=scenario==='distinct',unknown=scenario==='players',index=scenario==='directory';
+  const a=newApp(mode,'tvRanking',o=>{
+    if(o.host==='uaserials.my'){
+      if(o.q)o.ok(result('short-img',1,title,'2023 '+(unknown?'':separate?'5 сезон':'1–2 сезони')));
+      else o.ok(unknown?embed(1):direct(1));return true;
+    }
+    if(o.host==='eneyida.tv'){
+      if(o.q){
+        if(separate)o.ok([1,2,2,4].map((n,i)=>result('short_title',10+i,title,'2023 · '+n+' сезон')).join(''));
+        else o.ok(result('short_title',2,title,'2023 '+(unknown?'':scenario==='total'?'6 сезонів':'1-4 сезон')));
+      }else o.ok(unknown?embed(2):direct(2));return true;
+    }
+    if(o.host==='kinotron.tv'){
+      if(o.q)o.ok(result('th-in',3,title,'2023 1-7 сезон','data-tmdb-id="999"')+result('th-in',4,title,'1999 1-9 сезон'));
+      else assert.fail('different movie or year');
+      return true;
+    }
+    if(o.host==='uafix.net'){
+      if(o.q)o.ok('<a class="sres-wrap" href="/serials/demo/"><span class="sres-text">'+title+'</span></a><b>2023</b>');
+      else if(o.path==='/serials/demo/')o.ok([1,2,3,4,5].map(n=>'<a href="season-0'+n+'-episode-01/">Серія</a>').join(''));
+      else if(o.path.includes('episode-'))o.fail(403);
+      else return;
+      return true;
+    }
+    if(o.host==='zetvideo.net'){o.ok(seasons(o.path==='/vod/1'?2:5));return true;}
+  });
+  try{
+    enable(a,'en','kt');if(index)enable(a,'uf');
+    a.prefs.svitlo_beta_last='us';
+    a.open();
+    const winner=index?'UAFlix':'Енеїда';
+    assert.equal(provider(a),winner);
+    a.enter('.sv-source');
+    const rows=a.menu.items.filter(x=>x.title===title);
+    assert.equal(rows.length,index?3:2);
+    assert(rows[0].subtitle.startsWith(winner));
+    assert.match(rows[0].subtitle,new RegExp((unknown||index?5:separate?3:scenario==='total'?6:4)+' сезон'));
+    if(separate){
+      assert.match(rows[1].subtitle,/Сезон 5/);assert(!rows[1].subtitle.includes('5 сезонів'));
+      a.menu.onSelect(rows[0]);assert(a.menu.items.some(o=>o.title==='Сезон 4'));
+    }
+    if(index){
+      assert.equal(a.calls.filter(o=>o.path==='/serials/demo/').length,1);
+      a.menu.onBack();a.enter('[data-episode="1"]');
+      assert.match(a.menu.title,/403/);a.pick('Перевірити · Енеїда');
+      assert.equal(provider(a),'Енеїда');assert.equal(a.$(a.focus).attr('data-episode'),'1');
+    }
+  }finally{a.close();}
+}
+function movies(mode,scenario){
+  const a=newApp(mode,'movie',o=>{
+    const us=o.host==='uaserials.my',en=o.host==='eneyida.tv';
+    if(us||en){
+      const tag=scenario==='catalogue'?(us?'720p':'1080p'):'';
+      if(o.q)o.ok(result(us?'short-img':'short_title',us?1:2,title,'2023 '+tag));
+      else if(scenario==='late'&&en)return;
+      else o.ok(embed(us?1:2));
+      return true;
+    }
+    if(o.host==='zetvideo.net'){
+      const one=o.path==='/vod/1';
+      if(one&&scenario==='denied'){o.fail(403);return true;}
+      const voice=one?(scenario==='audio'?'Original':scenario==='screen'?'HDCAM':'UA'):'UA';
+      const quality=one?(scenario==='audio'||scenario==='screen'?2160:720):1080;
+      o.ok('file:'+JSON.stringify([{title:voice,file:'['+quality+'p]'+media+(one?1:2)+'.mp4'}]));return true;
+    }
+  });
+  try{
+    enable(a,'en');a.prefs.svitlo_beta_last='us';
+    a.open();
+    if(scenario==='late'){
+      assert.equal(a.pending.length,1);a.back();
+      assert(a.pending[0].net.cancelled);a.pending[0].ok(embed(2));
+      assert.equal(a.$('.sv-screen').length,0);assert(!a.played.length);return;
+    }
+    assert.equal(provider(a),'Енеїда');
+    a.enter('.sv-source');
+    const rows=a.menu.items.filter(r=>r.title===title);
+    assert.match(rows[0].subtitle,/Енеїда.+Рекомендовано.+1080p/);
+    if(scenario==='denied')assert.match(rows[1].subtitle,/403/);
+    if(scenario==='catalogue')assert.equal(a.calls.filter(o=>o.path.endsWith('demo.html'))[0].host,'eneyida.tv');
+    a.menu.onBack();a.enter('.sv-tile');a.pick('▶');
+    assert.equal(a.played[0].url,media+'2.mp4');
+  }finally{a.close();}
+}
+function identity(mode,scenario){
+  const label='Аватар 3: Вогонь і Попіл',original='Avatar: Fire and Ash',slug='/123-avatar.html';
+  const kt=scenario==='numbered',host=kt?'kinotron.tv':'uaserials.my';
+  const a=newApp(mode,'movie',o=>{
+    if(o.q){
+      o.ok(kt?'<a class="th-in" href="'+slug+'"><div class="th-title">'+label+'</div><div class="th-subtitle">2025</div></a>':
+        '<div><a class="short-img" href="'+slug+'"><img alt="'+label+'"></a><div class="th-title">'+label+'</div><div class="th-title-oname">'+original+'</div></div>');return true;
+    }
+    if(o.path===slug){
+      const year=scenario==='remake'?2009:2025;
+      o.ok('<link rel="canonical" href="https://'+host+(scenario==='other'?'/wrong.html':slug)+'"><title>'+label+' ('+year+')</title>'+
+        '<div class="short-header"><h1><span itemprop="name">'+label+'</span></h1><div class="'+(kt?'foriginal':'oname')+'">'+(scenario==='mismatch'?'Other Film':original)+'</div>'+
+        '<a data-text="imdb" href="https://imdb.com/title/'+(scenario==='wrongId'?'tt1111111':'tt1757678')+'/"></a></div>'+
+        '<div class="short-list"><a href="/year/'+year+'/">'+year+'</a></div>'+embed(9));return true;
+    }
+    if(o.host==='zetvideo.net'){o.ok(file(9));return true;}
+  },{title:'Аватар: Вогонь і Попіл',original_title:original,release_date:'2025',id:83533,imdb_id:scenario==='wrongId'?'tt1757678':''});
+  try{
+    if(kt){a.prefs.svitlo_beta_us=false;enable(a,'kt');}
+    a.open();
+    assert.equal(a.calls.filter(o=>o.path===slug).length,1);
+    if(['remake','wrongId','mismatch','other'].includes(scenario)){
+      assert(!a.calls.some(o=>o.host==='zetvideo.net'));assert.equal(a.$('.sv-tile').length,0);return;
+    }
+    assert.equal(provider(a),kt?'KinoTron':'UASerials');
+    a.enter('.sv-tile');a.pick('▶');assert.equal(a.played[0].launch_player,'lampa');
+  }finally{a.close();}
+}
+for(const mode of ['web','android']){
+  for(const [test,cases] of [
+    [regression,['prefetch','known','denied','playerDenied']],
+    [series,['range','distinct','total','players','directory']],
+    [movies,['height','audio','screen','denied','catalogue','late']],
+    [identity,['missingYear','numbered','remake','mismatch','wrongId','other']]
+  ])for(const scenario of cases){
+    try{test(mode,scenario);console.log('PASS',mode,test.name,scenario);}
+    catch(e){console.error('FAIL',mode,test.name,scenario,e);process.exitCode=1;}
+  }
+}
+
+// A fourth catalogue can arrive after three player denials. No manual
+// continuation or extra query should be needed, and Back must still win.
+for(const mode of ['web','android'])for(const scenario of ['slowFourth','cancelFourth']){
+  let late;
+  const providers=['uaserials.my','eneyida.tv','klonua.com','kinotron.tv'];
+  const classes=['short-img','short_title','card-link__style','th-in'];
+  const a=newApp(mode,'movie',o=>{
+    const i=providers.indexOf(o.host);
+    if(i>=0){
+      if(o.q&&i===3){late=o;return true;}
+      if(o.q)o.ok(result(classes[i],i+1,title,'2023'));
+      else o.ok(embed(i+1));return true;
+    }
+    if(o.host==='zetvideo.net'){
+      if(o.path==='/vod/4')o.ok(file('winner'));else o.fail(403);
+      return true;
+    }
+  });
+  try{
+    enable(a,'en','kl','kt');
+    a.prefs.svitlo_beta_web_player=true;
+    a.prefs.svitlo_beta_titles=JSON.stringify([{key:'tmdb_movie_553133_2023',site:'us'}]);
+    a.open();
+    assert.equal(a.calls.filter(o=>o.host==='zetvideo.net').length,3);
+    assert(late);assert.equal(a.$('.sv-switch').length,0);
+    if(scenario==='cancelFourth')a.back();
+    late.ok(result(classes[3],4,title,'2023'));
+    if(scenario==='cancelFourth'){
+      assert(!a.$('.sv-screen').length);assert(!a.calls.some(o=>o.path==='/vod/4'));
+    }else {
+      assert.equal(provider(a),'KinoTron');a.enter('.sv-tile');a.pick('▶');
+      assert.equal(a.played[0].url,media+'winner.mp4');
+      assert.equal(a.calls.filter(o=>o.q).length,4);
+    }
+    console.log('PASS',mode,scenario);
+  }catch(e){console.error('FAIL',mode,scenario,e);process.exitCode=1;}finally{a.close();}
+}
+
+for(const mode of ['web','android']){
+  let playing;
+  const a=newApp(mode,'tvRecovery',o=>{
+    if(o.host==='uaserials.my'){
+      if(o.q)o.ok(result('short-img',1,title,'2023 1 сезон'));
+      else o.ok(embed(3));return true;
+    }
+    if(o.host==='uafix.net'){
+      if(o.q)o.ok('<a class="sres-wrap" href="/serials/demo/"><span class="sres-text">'+title+'</span></a><b>2023</b>');
+      else if(o.path==='/serials/demo/')o.ok([1,2].map(n=>'<a href="season-01-episode-0'+n+'/">Серія</a>').join('')+'<a href="season-02-episode-01/">Серія</a>');
+      else if(o.path.includes('episode-02'))o.fail(403);
+      else o.ok(embed(1));return true;
+    }
+    if(o.host==='zetvideo.net'){
+      if(o.path==='/vod/3')o.ok('file:'+JSON.stringify([{title:'Сезон 1',folder:[{title:'Серія 1',file:media+'one.mp4'},{title:'Серія 2',file:media+'two.mp4'}]}]));
+      else o.ok(file('start'));return true;
+    }
+  });
+  try{
+    const P=a.w.Lampa.Player,listeners={};
+    P.listener={follow:(k,f)=>(listeners[k]??=new Set()).add(f),remove:(k,f)=>listeners[k]?.delete(f)};
+    const emit=(k,d)=>[...(listeners[k]||[])].forEach(f=>f(d));
+    P.playdata=()=>playing;
+    P.play=item=>{emit('create',{data:item});playing=item;emit('start',item);};
+    P.close=()=>{playing=null;emit('close',{});};
+    enable(a,'uf');a.prefs.svitlo_beta_ask=false;
+    a.open();assert.equal(provider(a),'UAFlix');
+    a.enter('[data-episode="1"]');assert.equal(playing.episode,1);
+    a.playlist[1].url(()=>assert.fail('cannot resume a refused stream'));
+    assert.equal(playing,null);assert.match(a.menu.title,/403/);
+    a.pick('Перевірити · UASerials');assert.equal(provider(a),'UASerials');
+    assert.equal(a.$(a.focus).attr('data-episode'),'2');
+    a.enter('[data-episode="2"]');assert.equal(playing.url,media+'two.mp4');
+    console.log('PASS',mode,'recover same episode on another source');
+  }catch(e){console.error('FAIL',mode,'recover same episode',e);process.exitCode=1;}finally{a.close();}
+}
