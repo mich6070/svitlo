@@ -278,3 +278,102 @@ for(const mode of ['web','android'])check(mode,'whole-word catalogue matching',(
     assert(titles.includes('Темний ліс'),'whole word match should remain manual');
   }finally{app.close();}
 });
+
+// HTML5 markup on a supported player can provide the same native streams as
+// the JSON file field. Nothing from a returned page is evaluated or embedded.
+function htmlMovie(mode,scenario){
+  const app=newApp(mode,'movie',()=>{},sample(wild));
+  const {prefs,enter,played,pick,pending,$}=app;
+  prefs.svitlo_beta_us=false;prefs.svitlo_beta_uf=true;
+  try{
+    app.open();enter('.sv-film-option');
+    const first=pending[0];
+    if(scenario.startsWith('invalid')){
+      first.ok('<video src="'+media+'a.m3u8?token=A&amp;v=1"></video>');
+      assert.equal(pending[1].path,'/a.m3u8');
+      if(scenario==='invalidHTML')pending[1].ok('<html><form>Sign in</form></html>');
+      else pending[1].fail(Number(scenario.slice(7)));
+      assert.match(app.menu.title,scenario==='invalidHTML'?/плейлист/:new RegExp(scenario.slice(7)));
+      assert(!played.length);assert(!app.menu.items.some(x=>/Відтворити|браузер|Вбудований/.test(x.title)));
+      pick('субтитрами');pending[2].ok('<video src="'+media+'cc.webm"></video>');pick('▶');
+      assert.equal(played[0].url,media+'cc.webm');return;
+    }
+    const ignored='<video title="Трейлер"><source src="'+media+'short.mp4"></video>'+
+      '<video src="'+media+'preview.mp4"></video><video src="http://example.org/unsafe.mp4"></video>'+
+      '<video src="https://example.org/watch?next=file.mp4"></video><video src="blob:example"></video>'+
+      '<video data-drm="true" src="'+media+'locked.mp4"></video><script>window.untrusted=true</script>';
+    const film='<video controls><source size="1080" src="'+media+'film.mp4?key=A&amp;v=1">'+
+      '<source data-quality="720p" src="'+media+'small.mp4">'+
+      '<track label="UK" src="'+media+'uk.vtt"><track kind="chapters" src="'+media+'notes.vtt">'+
+      '<track label="Other" src="https://other.example.net/a.vtt"></video>';
+    if(scenario==='bad'||scenario==='two'){
+      first.ok(ignored+(scenario==='two'?film+film:''));
+      assert.match(app.menu.title,/не надало потоку/);assert.equal(pending.length,1);assert(!played.length);return;
+    }
+    first.ok(ignored+film+(scenario==='preferJSON'?'<script>var cfg={'+direct+'};</script>':''));
+    assert(!app.menu.items.some(row=>/браузер|плеєр тут/i.test(row.title)));
+    pick('720');
+    assert.equal(played.length,1);assert.equal(played[0].launch_player,'lampa');
+    assert.equal(pending.length,1);assert.equal($('iframe,video').length,0);assert(!app.w.untrusted);
+    if(scenario==='preferJSON'){assert.equal(played[0].url,media+'low.mp4');return;}
+    assert.equal(played[0].url,media+'small.mp4');assert.equal(played[0].quality['1080p'],media+'film.mp4?key=A&v=1');
+    assert.equal(played[0].subtitles.length,1);assert.equal(played[0].subtitles[0].label,'UK');
+    assert.equal(played[0].subtitles[0].url,media+'uk.vtt');assert(!JSON.stringify(prefs).includes(media));
+  }finally{app.close();}
+}
+for(const mode of ['web','android']){
+  for(const scenario of ['video','bad','two','preferJSON','invalidHTML','invalid403','invalid404','invalid410']){
+    check(mode,'HTML5 '+scenario,()=>htmlMovie(mode,scenario));
+  }
+  check(mode,'catalogue HTML5 sources',()=>{
+    const app=newApp(mode,'movie',o=>{
+      if(o.path.endsWith('demo.html')){
+        o.ok('<video title="trailer"><source src="/bad.mp4"></video>'+
+          '<video><source src="https://other.example.org/wrong.mp4" size="2160">'+
+          '<source src="/good.mp4" label="1080p"><source src="/lite.mp4" label="720p">'+
+          '<track src="/captions.vtt" srclang="uk"></video>');return true;
+      }
+    });
+    try{
+      app.open();app.enter('.sv-tile');app.pick('720');
+      const item=app.played[0];
+      assert.equal(item.url,'https://uaserials.my/lite.mp4');
+      assert.equal(item.quality['1080p'],'https://uaserials.my/good.mp4');
+      assert.equal(item.quality['2160p'],undefined);assert.equal(item.subtitles[0].label,'uk');
+      assert(!app.pending.length);
+    }finally{app.close();}
+  });
+}
+
+for(const mode of ['web','android'])for(const scenario of ['blocked','brokenHls','remake','disabled']){
+  check(mode,'next exact film '+scenario,()=>{
+    const title=movies.find(t=>t.tmdb==='1117898');
+    const app=newApp(mode,'movie',o=>{
+      if(o.host==='ashdi.vip'||(o.net.url&&new URL(o.net.url).searchParams.has('embed'))){
+        o.ok('<video src="'+media+'film.mp4"></video>');return true;
+      }
+      if(o.host==='uafilm.online'&&(o.q||o.path==='/search')){
+        o.ok('<a href="/movie/sample"><h3>Кіт у капелюсі</h3><span>Movie '+(scenario==='remake'?'2003':'2026')+'</span></a>');return true;
+      }
+      if(o.host==='uafilm.online'){
+        o.ok('<iframe src="https://ashdi.vip/vod/123"></iframe>');return true;
+      }
+    },sample(title));
+    const {prefs,pending,enter,pick,played}=app;
+    prefs.svitlo_beta_us=false;prefs.svitlo_beta_uf=true;prefs.svitlo_beta_ua=true;
+    try{
+      app.open();enter('.sv-film-option');
+      if(scenario==='disabled')prefs.svitlo_beta_ua=false;
+      if(scenario==='brokenHls'){
+        pending[0].ok('file:"'+media+'failed.m3u8"');pending[1].ok('<html>not a playlist</html>');
+      }else pending[0].fail(403);
+      assert(!played.length);assert(!app.calls.some(o=>o.host==='ashdi.vip'));
+      if(scenario==='disabled'||scenario==='remake'){
+        assert(!app.menu.items.some(i=>i.title.includes('Перевірити · UAFilm')));return;
+      }
+      pick('Перевірити · UAFilm');
+      enter('.sv-tile');pick('▶');assert.equal(played[0].url,media+'film.mp4');
+      assert.equal(played[0].launch_player,'lampa');assert(!app.$('iframe').length);
+    }finally{app.close();}
+  });
+}

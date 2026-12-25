@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.8 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.9 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.8';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.9';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -397,9 +397,17 @@
   }
   // Restrict embedded players to known HTTPS hosts. Do not load ads, scripts or arbitrary iframes.
   var players=['hdvbua.pro','ashdi.vip','zetvideo.net','tortuga.wtf','ashdi.com','hdvbua.com'];
-  function frames(root,base) {
+  function frames(root,base,direct) {
     var list=[];
     each(root,'iframe,video,video source,[data-player],[data-video]',function(el) {
+      if(direct&&el.nodeName==='SOURCE')return;
+      if(direct&&el.nodeName==='VIDEO'){
+        var leaf=videoElement(el,base,true);
+        if(leaf&&list.length<8&&list.indexOf(leaf.url)<0){
+          direct[leaf.url]=leaf;list.push(leaf.url);
+        }
+        if(leaf||!el.getAttribute('data-player')||el.getAttribute('src')||el.getAttribute('data-src'))return;
+      }
       var u=url(el.getAttribute('data-src')||el.getAttribute('src')||el.getAttribute('data-player')||el.getAttribute('data-video'),base);
       if (!u || (!allowed(u,base) && players.indexOf(domain(u))<0) || /trailer|[?&]tr=1|трейлер/i.test(u+' '+el.title) || list.indexOf(u)>=0) return;
       if (list.length<8) list.push(u);
@@ -439,7 +447,7 @@
   }
   function mediaUrl(raw,base) {
     var u=url(raw,base);
-    return u && /\.(?:m3u8|mp4|webm)(?:[?#]|$)/i.test(u) ? u : '';
+    return u && /\.(?:m3u8|mp4|webm)$/i.test(u.split(/[?#]/)[0]) ? u : '';
   }
   // Accept explicit captions attached to the same video. Never fetch them here.
   function captionList(value,base,leaf){
@@ -450,7 +458,7 @@
       var line=typeof item==='string'?item:'',name=line?find(/^\s*\[([^\]]+)\]/,line):item.label||item.title||item.language;
       var path=line?line.replace(/^\s*\[[^\]]+\]/,''):item.url||item.file||item.src;
       var link=url(path,base);
-      if(!link||seen[link]||!/\.(?:srt|vtt)(?:[?#]|$)/i.test(link))return;
+      if(!link||seen[link]||!/\.(?:srt|vtt)$/i.test(link.split(/[?#]/)[0]))return;
       if(!allowed(link,base)&&!allowed(link,leaf.url))return;
       seen[link]=true;
       rows.push({url:link,label:clean(name).slice(0,60)||'Субтитри '+(rows.length+1)});
@@ -497,13 +505,52 @@
     }
     return walk(data,0);
   }
+  // Parse an inert HTML5 element. Keep sources and captions scoped to one video.
+  // On catalogue pages retain the existing frame host restrictions.
+  function videoElement(el,base,catalogue){
+    var leaf={label:'Відтворити',url:'',formats:{},backups:{}},captions=[],seen={},count=0;
+    var skip=/trailer|трейлер|тизер|teaser|preview|preroll|(?:^|[\s_/-])(?:ads?|promo)(?:[\s_.\/-]|$)|[?&]tr=1/i;
+    function label(node){return ['id','class','title','aria-label','label'].map(function(k){return node.getAttribute(k)||'';}).join(' ');}
+    if(skip.test(label(el))||el.hasAttribute('data-drm'))return;
+    function add(node){
+      if(count>=16||node.hasAttribute('data-drm')||skip.test(label(node)))return;
+      var link=mediaUrl(node.getAttribute('src')||node.getAttribute('data-src')||node.getAttribute('data-video')||node.getAttribute('data-player'),base);
+      if(!link||seen[link]||skip.test(link.split('?')[0])||/[?&]tr=1\b/i.test(link))return;
+      if(catalogue&&!allowed(link,base)&&players.indexOf(domain(link))<0)return;
+      seen[link]=true;count++;
+      if(!leaf.url)leaf.url=link;
+      var q=node.getAttribute('size')||node.getAttribute('data-quality')||node.getAttribute('label')||node.getAttribute('res')||'';
+      if(/^\d{3,4}p?$/i.test(q)&&parseInt(q,10)<=4320){
+        var key=parseInt(q,10)+'p';
+        if(!leaf.formats[key])leaf.formats[key]=link;
+      }
+    }
+    add(el);
+    each(el,'source',add);
+    if(!leaf.url)return;
+    each(el,'track[src]',function(track){
+      if(captions.length<16&&/^(?:subtitles|captions)$/i.test(track.getAttribute('kind')||'subtitles'))
+        captions.push({src:track.getAttribute('src'),label:track.getAttribute('label')||track.getAttribute('srclang')});
+    });
+    leaf.subtitles=captionList(captions,base,leaf);
+    return leaf;
+  }
   function readPlayer(html,base) {
     var candidates=fileData(html),nodes=[],i;
     for(i=0;i<candidates.length;i++) {
       nodes=tree(candidates[i],base);
       if(nodes.length)return nodes;
     }
-    return nodes;
+    if(!/<video[\s>]/i.test(html))return nodes;
+    var root=doc(html);
+    if(uaAuth('',html,root))return nodes;
+    each(root,'video',function(el){
+      if(nodes.length>1)return;
+      var leaf=videoElement(el,base,players.indexOf(domain(base))<0);
+      if(leaf)nodes.push(leaf);
+    });
+    // Multiple independent elements do not establish which film/episode was requested.
+    return nodes.length===1?nodes:[];
   }
   // A recovery callback belongs to exactly one leaf (episode and audio choice).
   // Only Lampa calls it on a fatal video error. No probes or additional sessions.
@@ -557,6 +604,19 @@
     }
     return formats;
   }
+  function isHls(u){return /\.m3u8$/i.test(u.split(/[?#]/)[0]);}
+  function inspectHls(err,body,base){
+    var ok=!err&&/^\s*#EXTM3U(?:\s|$)/.test(body)&&/^[ \t]*#EXT(?:INF:|-X-)/m.test(body),issue='';
+    if(accessDenied(err))issue='Джерело обмежило доступ до відео · '+err;
+    else if(/^(?:HTTP (?:404|410)|Плеєр повернув 404|Порожня відповідь)$/.test(err||'')||(!err&&!ok))
+      issue='Недійсний плейлист HLS'+(err?' · '+err:'');
+    // A bare rendition can lose the soundtrack or subtitles. In that case
+    // send the master unchanged, including when advancing to the next item.
+    var audio=ok&&/^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=AUDIO\b)(?=[^\r\n]*\bURI=")/im.test(body);
+    var subs=ok&&/^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=SUBTITLES\b)(?=[^\r\n]*\bURI=")/im.test(body);
+    return {issue:issue,audio:audio,ua:ok&&uaPlaylist(body),formats:ok&&!audio&&!subs?variants(body,base):{},
+      note:audio?'Авто · окрема звукова доріжка':subs?'Авто · збережено субтитри':ok?'':'Плейлист не підтверджено · '+(err||'спробувати напряму')};
+  }
   function variants(hls,base) {
     var rows=hls.split(/\r?\n/),out={},res='';
     rows.forEach(function(line){
@@ -578,7 +638,7 @@
   // A launch request and the 'ready' event do not prove that video is playing.
   // Keep one observer at a time. Only act on our own playlist items.
   var stopPlaybackWatch=null;
-  function watchPlayback(items,change){
+  function watchPlayback(items,change,view){
     if(stopPlaybackWatch)stopPlaybackWatch();
     var player=Lampa.Player,video=Lampa.PlayerVideo,bus=player&&player.listener,vbus=video&&video.listener;
     if(!bus||!vbus||typeof bus.follow!=='function'||typeof bus.remove!=='function'||
@@ -628,8 +688,10 @@
       bus.remove('create',create);bus.remove('start',start);bus.remove('close',close);
       vbus.remove('timeupdate',time);vbus.remove('error',error);
       if(stopPlaybackWatch===stop)stopPlaybackWatch=null;
+      if(view&&view.stopWatch===stop)view.stopWatch=null;
     }
     stopPlaybackWatch=stop;
+    if(view)view.stopWatch=stop;
     bus.follow('create',create);bus.follow('start',start);bus.follow('close',close);
     vbus.follow('timeupdate',time);vbus.follow('error',error);
     timer=setTimeout(function(){update('unknown');if(!current)stop();},30000);
@@ -1031,31 +1093,193 @@
     view.upcoming=null;
     if(slot && slot.busyStop)slot.busyStop();
   }
+  function episodeRoot(x,sn){
+    var m=x&&/^(https:\/\/uafix\.net\/serials\/[a-z0-9-]+\/)season-(\d{1,3})-episode-(\d{1,4})\/$/.exec(x.web);
+    return m&&+m[2]===sn&&+m[3]===x.num?m[1]:'';
+  }
+  // Only a contiguous section of this season, from the same UAFlix title.
+  function episodeChain(items,i,sn){
+    var root=episodeRoot(items[i],sn),start=i,end=i;
+    if(root){
+      while(start>0&&items[start-1].num===items[start].num-1&&episodeRoot(items[start-1],sn)===root)start--;
+      while(end+1<items.length&&items[end+1].num===items[end].num+1&&episodeRoot(items[end+1],sn)===root)end++;
+    }
+    return items.slice(start,end+1);
+  }
+  function accessDenied(err){return /^(?:HTTP (?:401|403|451)|Сайт обмежив доступ)$/.test(err||'');}
+  function episodePage(body,href,err){
+    var embed='';
+    if(!err)try{
+      var root=doc(body);
+      err=uaAuth('',body,root);
+      if(!err)embed=frames(root,href).filter(isUaPlayer)[0]||'';
+    }catch(ignore){}
+    return {embed:embed,err:err};
+  }
   function prepareNext(view,x,next,sn){
     if(!view||!view.available())return;
     dropNext(view);
     if(!next||!isOn('prepare',true)||!isOn('uf',true)||host(sites[5])!=='uafix.net')return;
     if(inBrowser()&&isUaPlayer(next.embed))return;
-    var parts=/^(https:\/\/uafix\.net\/serials\/[a-z0-9-]+\/)season-(\d{1,3})-episode-(\d{1,4})\/$/.exec(next.web);
-    if(!parts||x.web.indexOf(parts[1])!==0||+parts[2]!==sn||+parts[3]!==x.num+1)return;
+    var root=episodeRoot(x,sn);
+    if(!root||episodeRoot(next,sn)!==root||next.num!==x.num+1)return;
     var slot={href:next.web,until:Date.now()+120000,loading:function(){},
       available:function(){return view.available()&&view.upcoming===slot;}};
     view.upcoming=slot;
     busy('',function(){},function(request,finish){
       request(next.web,'',function(err,body){
-        var embed='';
-        if(!err)try{embed=frames(doc(body),next.web).filter(isUaPlayer)[0]||'';}catch(ignore){}
+        var page=episodePage(body,next.web,err);
         finish(function(){
           if(slot.waiter){
             view.upcoming=null;
-            slot.waiter(embed,err);
-          }else if(embed)slot.embed=embed;
+            slot.waiter(page.embed,page.err);
+          }else if(page.embed)slot.embed=page.embed;
+          else if(accessDenied(page.err)||page.err===uaAuthMessage)slot.denied=page.err;
           else view.upcoming=null;
         });
       },4000);
     },slot);
   }
-  function episodePlayer(view,x,sn,restore,cardName,send,token,next){
+  // One resolver for both tile selection and Lampa's next/previous commands.
+  function resolveEpisode(view,x,request,cleanup,result){
+    var known=isUaPlayer(x.embed)?x.embed:'';
+    function read(src,err){
+      if(accessDenied(err)||err===uaAuthMessage)return result(err);
+      var u=src||known;
+      if(!isUaPlayer(u))return result(err||'немає плеєра');
+      request(u,'https://uafix.net/',function(error,body){
+        var nodes=[];
+        if(!error)try{
+          error=uaAuth('',body);
+          if(!error)nodes=readPlayer(body,u);
+        }catch(ignore){error='Невідомий формат плеєра';}
+        result(error||(!nodes.length?'немає прямого потоку':''),u,nodes);
+      });
+    }
+    var slot=view.upcoming;
+    if(slot&&slot.href===x.web&&slot.until>Date.now()&&isOn('prepare',true)&&isOn('uf',true)){
+      if(slot.embed||slot.denied){dropNext(view);return read(slot.embed,slot.denied);}
+      slot.waiter=read;
+      cleanup(function(){if(view.upcoming===slot)dropNext(view);});
+      return;
+    }
+    dropNext(view);
+    if(known&&inBrowser())return read(known);
+    request(x.web,'',function(err,body){
+      var page=episodePage(body,x.web,err);
+      read(page.embed,page.err);
+    });
+  }
+  function episodeChoices(nodes,sn,num){
+    var items=[];
+    function scan(list,voice){
+      list.forEach(function(n){
+        var label=n.label||'',season=find(/(?:сезон|season|\bs)\s*(\d{1,3})(?!\d)/i,label)||
+          find(/(\d{1,3})\s*(?:сезон|season)/i,label);
+        var ep=/серія|серiя|серия|епізод|episode|\bep\.?\s*\d|\bs\d+e\d/i.test(label)||/^\d{1,4}$/.test(label)?episodeNo(label):0;
+        if((season&&+season!==sn)||(ep&&ep!==num)||/трейлер|trailer|тизер|teaser/i.test(label+' '+(n.url||'')))return;
+        var path=voice.concat(label);
+        if(n.nodes)scan(n.nodes,path);
+        else if(n.url){
+          var text=path.join(' · ');
+          // Compare normalized names, never the position in a list of voices.
+          var key=norm(path.map(function(part){
+            return part.replace(/\bs\d+e\d+\b|(?:сезон|season|серія|серiя|серия|епізод|episode|\bep\.?)\s*[№#]?\s*\d+|\d+\s*(?:сезон|season|серія|серiя|серия|епізод|episode)|^\d+$|^Відтворити$/gi,' ');
+          }).join(' '));
+          items.push({n:n,voice:text,key:key});
+        }
+      });
+    }
+    scan(nodes,[]);
+    return items;
+  }
+  function episodeLeaf(it,x){
+    return {url:it.n.url,formats:it.n.formats||{},subtitles:it.n.subtitles,backups:it.n.backups,label:'Серія '+x.num};
+  }
+  // Lampa calls item.url(resume) only when the viewer switches episodes.
+  // Mutate the live item before resume. A failed callback must never play a page
+  // or leave the player waiting for a URL after the user has closed it.
+  function attachEpisodes(view,q,playlist,video,explicit){
+    var player=Lampa.Player,bus=player.listener,first=playlist[0],active=true,job=null;
+    if(q.items.length<2||typeof player.playlist!=='function'||typeof player.playdata!=='function'||
+       typeof player.close!=='function'||!bus||typeof bus.follow!=='function'||typeof bus.remove!=='function')return;
+    function stop(){
+      if(!active)return;
+      active=false;
+      if(job&&job.busyStop)job.busyStop();
+      job=null;
+      bus.remove('create',create);bus.remove('close',stop);bus.remove('start',start);
+      if(view.stopEpisodes===stop){view.stopEpisodes=null;dropNext(view);}
+    }
+    function create(e){
+      if(e&&playlist.indexOf(e.data)<0)return stop();
+      // Selecting an already loaded item cancels a pending switch, even when
+      // the user has selected the same item that is currently playing.
+      if(job&&job.busyStop)job.busyStop();
+      job=null;
+    }
+    function start(item){
+      var i=playlist.indexOf(item);
+      if(!active||i<0)return stop();
+      view.markEpisode(q.season,item.episode);
+      if(item!==first||item.continue_play){
+        var next=playlist[i+1];
+        prepareNext(view,q.items[i],next&&typeof next.url==='function'?q.items[i+1]:null,q.season);
+      }
+    }
+    function resolve(cell,x,resume){
+      if(!active||job||!view.available()||typeof resume!=='function')return;
+      var owner=player.playdata();
+      if(playlist.indexOf(owner)<0)return stop();
+      function current(){return active&&view.available()&&player.playdata()===owner;}
+      function fail(reason){
+        if(!current())return stop();
+        view.markEpisode(q.season,x.num);
+        stop();
+        player.close();
+        notify('UAFlix · серія '+x.num+' · '+reason+'. Вибери серію або інше джерело.');
+      }
+      if(!isOn('uf',true)||host(sites[5])!=='uafix.net')return fail('джерело змінено');
+      job={available:current,loading:function(){}};
+      busy('',function(){},function(request,finish,cleanup){
+        function done(err,base,nodes){
+          if(!current())return stop();
+          if(err)return fail(err);
+          var choices=episodeChoices(nodes,q.season,x.num);
+          var matching=choices.filter(function(it){return it.key===q.voice;});
+          if(matching.length!==1)return fail(choices.length?'перевір озвучення':'серію не знайдено');
+          var leaf=episodeLeaf(matching[0],x);
+          function ready(){
+            finish(function(){
+              job=null;
+              var item=video(leaf);
+              Object.keys(item).forEach(function(k){cell[k]=item[k];});
+              resume();
+            });
+          }
+          if(!explicit||!isHls(leaf.url)||Object.keys(leaf.formats).length)return ready();
+          request(leaf.url,base,function(error,body){
+            var hls=inspectHls(error,body,leaf.url);
+            if(hls.issue)return fail(hls.issue);
+            leaf.formats=hls.formats;
+            ready();
+          },4500);
+        }
+        resolveEpisode(view,x,request,cleanup,done);
+      },job);
+    }
+    playlist.length=0;
+    q.items.forEach(function(x){
+      if(x===q.selected)return playlist.push(first);
+      var cell={season:q.season,episode:x.num,launch_player:'lampa',title:q.title+' · Сезон '+q.season+' · Серія '+x.num};
+      cell.url=function(resume){resolve(cell,x,resume);};
+      playlist.push(cell);
+    });
+    view.stopEpisodes=stop;
+    bus.follow('create',create);bus.follow('close',stop);bus.follow('start',start);
+    return stop;
+  }
+  function episodePlayer(view,x,sn,restore,cardName,send,token,chain){
     var label=cardName+' · Сезон '+sn+' · Серія '+x.num;
     var player=isUaPlayer(x.embed)?x.embed:'';
     function alternatives(reason){
@@ -1065,69 +1289,28 @@
         playerWindow(view,player,label,function(){restore();});
       }));
       opts.push(entry('Інші джерела','Повернутися до вибору джерела',view.choose));
-      opts.push(entry('Відкрити сторінку серії','UAFlix · окремо в браузері',function(){restore();openPage(x.web);}));
+      if(webPlayerAllowed())opts.push(entry('Відкрити сторінку серії','UAFlix · окремо в браузері',function(){restore();openPage(x.web);}));
       opts.push(entry('Назад до серій','',restore));
       var message=reason==='HTTP 403'?'UAFlix · серія '+x.num+' · доступ обмежено (HTTP 403)':
         reason==='HTTP 404'?'UAFlix · серія '+x.num+' · сторінку не знайдено (HTTP 404)':'Немає прямого потоку · '+reason;
       menu(message,opts,restore);
     }
-    function publish(u,nodes){
-      var items=[];
-      function scan(list,voice){
-        list.forEach(function(n){
-          if(n.nodes){
-            if(/сезон|season/i.test(n.label) && +find(/(\d+)/,n.label)!==sn)return;
-            scan(n.nodes,voice.concat(n.label));
-          }else if(n.url){
-            if(/серія|episode|серия/i.test(n.label) && +find(/(\d+)/,n.label)!==x.num)return;
-            if(/трейлер|trailer/i.test(n.label+' '+n.url))return;
-            items.push({n:n,voice:voice.concat(n.label).join(' · ')});
-          }
-        });
-      }
-      scan(nodes,[]);
-      if(!items.length)return alternatives('UAFlix');
-      function run(it){
-        var leaf={url:it.n.url,formats:it.n.formats||{},subtitles:it.n.subtitles,backups:it.n.backups,label:'Серія '+x.num};
-        send({base:u},leaf,[leaf],['Сезон '+sn],restore,{site:sites[5],href:x.web,label:cardName,season:sn},token,uaAudio(it.voice),function(){prepareNext(view,x,next,sn);});
-      }
-      if(items.length===1)return run(items[0]);
-      menu(label,items.map(function(it){return entry(it.voice,'UAFlix',function(){run(it);});}),restore);
-    }
     busy('UAFlix · перевіряю серію '+x.num,restore,function(request,finish,cleanup){
-      function read(u){
-        if(!isUaPlayer(u))return finish(function(){alternatives('плеєр відсутній');});
-        player=u;
-        // Match the published cross-origin iframe navigation for this episode.
-        var parent=/^https:\/\/uafix\.net\/serials\/[a-z0-9-]+\/season-\d+-episode-\d+\/$/.test(x.web)?'https://uafix.net/':'';
-        request(u,parent,function(err,body){
-          var nodes=[];
-          if(!err)try{nodes=readPlayer(body,u);}catch(ignore){}
-          finish(function(){
-            if(!view.available())return;
-            if(nodes.length)publish(u,nodes);
-            else alternatives(err||'плеєр сайту');
-          });
-        });
+      function publish(err,u,nodes){
+        if(!view.available())return;
+        if(u)player=u;
+        if(err)return alternatives(err);
+        var items=episodeChoices(nodes,sn,x.num);
+        if(!items.length)return alternatives('серія відсутня');
+        function run(it){
+          var leaf=episodeLeaf(it,x),queue={items:chain,selected:x,season:sn,title:cardName,voice:it.key};
+          send({base:u},leaf,[leaf],['Сезон '+sn],restore,{site:sites[5],href:x.web,label:cardName,season:sn},token,uaAudio(it.voice),queue,alternatives);
+        }
+        if(items.length===1)return run(items[0]);
+        menu(label,items.map(function(it){return entry(it.voice,'UAFlix',function(){run(it);});}),restore);
       }
-      var slot=view.upcoming;
-      if(slot&&slot.href===x.web&&slot.until>Date.now()&&isOn('prepare',true)&&isOn('uf',true)){
-        if(slot.embed){dropNext(view);return read(slot.embed);}
-        // The page is still loading. Join it once and discard it on Back.
-        slot.waiter=function(src,err){
-          if(src||player)return read(src||player);
-          finish(function(){alternatives(err||'немає плеєра');});
-        };
-        cleanup(function(){if(view.upcoming===slot)dropNext(view);});
-        return;
-      }
-      dropNext(view);
-      if(player && inBrowser())return read(player);
-      request(x.web,'',function(err,body){
-        var src='';
-        if(!err)try{src=frames(doc(body),x.web).filter(isUaPlayer)[0];}catch(ignore){}
-        if(src||player)return read(src||player);
-        finish(function(){alternatives(err||'немає плеєра');});
+      resolveEpisode(view,x,request,cleanup,function(err,u,nodes){
+        finish(function(){publish(err,u,nodes);});
       });
     },null,view);
   }
@@ -1216,7 +1399,13 @@
       refreshProgress=true;
     }
     this.busyStop=null;this.searchStop=null;this.menuStop=null;this.seasonStop=null;
+    this.markEpisode=function(sn,num){
+      if(!alive||selected!==sn)return;
+      var tile=grid.children('[data-episode="'+num+'"]')[0];
+      if(tile){last=returnTile=tile;refreshProgress=true;}
+    };
     this.clearExtras=function(){
+      if(self.stopEpisodes)self.stopEpisodes();
       if(self.menuStop)self.menuStop();
       if(self.seasonStop)self.seasonStop();
       dropNext(self);
@@ -1507,8 +1696,7 @@
           returnTile=el[0];pendingSeason=0;pendingEpisode=0;
           if(card.id&&series)put(key,selected);
           if(x.web){
-            var next=items[i+1];
-            self.openEpisode(x,selected,restore,el[0],next&&next.web&&next.num===x.num+1?next:null);
+            self.openEpisode(x,selected,restore,el[0],episodeChain(items,i,selected));
             return;
           }
           x.play(restore,el[0]);
@@ -1712,6 +1900,7 @@
     this.destroy=function(){
       var bus=Lampa.Timeline&&Lampa.Timeline.listener;
       if(bus&&bus.follow&&bus.remove)bus.remove('update',timelineUpdate);
+      if(self.stopWatch)self.stopWatch();
       alive=false;running=false;metaTasks={};self.clearExtras();if(self.searchStop)self.searchStop();if(self.closeFrame)self.closeFrame(true);if(self.busyStop)self.busyStop();w.removeEventListener('resize',fit);root.remove();};
   }
   // Session only. Store parsed catalogue fields, never HTML, player URLs or errors.
@@ -2320,7 +2509,7 @@
       if(view){
         view.clearExtras();
         if(view.busyStop)view.busyStop();
-        view.openEpisode=function(x,sn,restore,token,next){episodePlayer(view,x,sn,restore,name,quality,token,next);};
+        view.openEpisode=function(x,sn,restore,token,chain){episodePlayer(view,x,sn,restore,name,quality,token,chain);};
       }
       if(r.filmChoices&&r.filmChoices.length){
         last=r.href;
@@ -2485,8 +2674,8 @@
           }
           var list;
           try{
-            var parsed=doc(body);
-            list=r.site.id==='eu'?euPlayers(parsed):frames(r.site.id==='ku'?(parsed.querySelector('.fplayer')||doc('')):parsed,r.href);
+            var parsed=doc(body),direct={};
+            list=r.site.id==='eu'?euPlayers(parsed):frames(r.site.id==='ku'?(parsed.querySelector('.fplayer')||doc('')):parsed,r.href,direct);
             if(r.site.id==='ku'||r.site.id==='eu')alternative=list.filter(isFilmEmbed)[0]||'';
             if(r.site.id==='kl' && host(r.site)==='klonua.com')alternative=list.filter(isKlonEmbed)[0]||'';
             if(r.site.id==='fm')list=list.filter(function(link){
@@ -2533,7 +2722,7 @@
           function launchNext(){
             if(stopped||nextIndex>=queue.length)return;
             var job=queue[nextIndex++],u=job.url,i=job.index;
-            if(mediaUrl(u,r.href))return done(i,u,tree(u,r.href));
+            if(mediaUrl(u,r.href))return done(i,u,direct[u]?[direct[u]]:tree(u,r.href));
             request(u,r.site.id==='ua'&&!inBrowser()?'https://'+host(r.site)+'/':r.href,function(err,text){
               var nodes=[];
               if(r.site.id==='uf')err=uaAuth(err,text)||err;
@@ -2590,6 +2779,19 @@
           return entry(option.label,'UAFlix · Lampa',function(){openMovie(option,movieOptions);});
         }),show);
       }
+      function otherNativeFilm(src){
+        if(!view||isSeries(card))return;
+        var next=sameFilm(src).filter(function(row){
+          var id=row.site.id;
+          return id!=='fm'&&automatic(row)&&!history[id]&&!attempted[id];
+        })[0];
+        if(!next)return;
+        return entry('Перевірити · '+next.site.name,next.label+' · '+next.year,function(){
+          if(!view.available()||!automatic(next))return show();
+          attempted[src.site.id]=true;attempted[next.site.id]=true;
+          triesAuto=0;loadItem(next,true);
+        });
+      }
       function openMovie(option,back,token){
         function current(){
           return isOn('uf',true)&&host(r.site)===r.site.domain&&isUaPlayer(option.link)&&
@@ -2601,7 +2803,7 @@
           var message=error||'Джерело не надало потоку для Lampa';
           r.issue='UAFlix · '+message;
           r.loginRequired=message.indexOf(uaAuthMessage)===0;
-          progressState.uf='Плеєр · '+message;
+          history.uf=true;progressState.uf='Плеєр · '+message;
           var rows=[];
           if(r.loginRequired)rows.push(entry('Відкрити UAFlix','Вхід лише на сайті. Сесія браузера не передається плагіну.',page));
           r.filmChoices.forEach(function(other,i){
@@ -2613,6 +2815,8 @@
               }else openMovie(other,back);
             }));
           });
+          var next=otherNativeFilm(r);
+          if(next)rows.push(next);
           rows.push(entry('Інші джерела','Перевірити збіги для цього фільму',show));
           if(view&&webPlayerAllowed()&&!r.loginRequired)rows.push(entry('Вбудований плеєр UAFlix','Керування плеєром джерела',function(){
             if(current())playerWindow(view,option.link,r.label,back);
@@ -2637,12 +2841,12 @@
               }
               scan(nodes,[]);
               if(!picks.length)return unavailable(err);
-              delete r.issue;delete r.loginRequired;progressState.uf='Дані для плеєра Lampa отримано';
+              delete r.issue;delete r.loginRequired;delete history.uf;progressState.uf='Дані для плеєра Lampa отримано';
               function select(it){
                 if(!current())return;
                 var n=it.node,leaf={url:n.url,formats:n.formats,backups:n.backups,subtitles:n.subtitles,label:'Відтворити'};
                 var audio=uaAudio(it.path.concat(n.label).join(' '));
-                quality({base:option.link},leaf,[leaf],[],back,null,token,audio);
+                quality({base:option.link},leaf,[leaf],[],back,null,token,audio,null,unavailable);
               }
               if(picks.length===1)return select(picks[0]);
               menu('Вибери озвучення',picks.map(function(it){
@@ -2667,7 +2871,7 @@
         if(nodes.length===1 && !nodes[0].nodes && nodes[0].label==='Відтворити')return quality(p,nodes[0],nodes,path,back);
         menu([r.site.name].concat(path.slice(-2)).join(' · '),rows,back);
       }
-      function quality(p,n,nodes,path,back,override,token,ua,onLaunch) {
+      function quality(p,n,nodes,path,back,override,token,ua,queue,unavailable) {
         var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false;
         function openSource(){leave();openPage(src.href);}
         function options(formats,warning) {
@@ -2677,7 +2881,8 @@
           var keys=Object.keys(formats).sort(function(a,b){return parseInt(b,10)-parseInt(a,10);});
           var rows=[entry('▶  Відтворити',warning||('Авто · '+domain(p.base)),function(){play(n.url);})];
           keys.forEach(function(k){rows.push(entry(k,'Вибрати якість',function(){play(formats[k],k);}));});
-          rows.push(entry('Інші джерела',src.site.name,show),entry('Відкрити сайт у браузері',domain(src.href),openSource));
+          rows.push(entry('Інші джерела',src.site.name,show));
+          if(webPlayerAllowed())rows.push(entry('Відкрити сайт у браузері',domain(src.href),openSource));
           menu(src.label+(n.label!=='Відтворити'?' · '+n.label:''),rows,back);
         }
         var startedPlayback=false;
@@ -2711,7 +2916,7 @@
             if(group.some(function(v,i){return i>0&&episodeNo(v.label)===episodeNo(group[i-1].label);}))group=[n];
           }
           var playlist=group.map(video),first=playlist[group.indexOf(n)];
-          if(playlist.length>1)first.playlist=playlist.map(function(v){return {url:v.url,title:v.title,season:v.season,episode:v.episode,quality:v.quality,subtitles:v.subtitles,launch_player:'lampa'};});
+          // Keep one live list. A detached data.playlist can replace it on a delayed start.
           function remember(){
             try{put('last',src.site.id);if(view)view.remember(src);}catch(ignore){}
           }
@@ -2727,45 +2932,50 @@
             }
           }
           leave();
-          var stop=null;
+          var stop=null,detach=null;
           try{
+            if(view&&view.stopEpisodes)view.stopEpisodes();
+            if(queue)detach=attachEpisodes(view,queue,playlist,video,explicit);
             state('pending');
-            stop=watchPlayback(playlist,state);
+            stop=watchPlayback(playlist,state,view);
             Lampa.Player.play(first);
             // On legacy builds without these events, store only the user's
             // selection. Never report playback as confirmed in diagnostics.
             if(!stop){state('unknown');remember();}
           }catch(e){
             if(stop)stop();
+            if(detach)detach();
             history[src.site.id]=true;
             progressState[src.site.id]='Lampa · помилка запуску';
             notify('Не вдалося запустити плеєр. Вибери інше джерело.');
             return show();
           }
-          if(onLaunch)try{onLaunch();}catch(ignore){}
+          if(queue&&(!detach||view.stopEpisodes===detach))try{
+            prepareNext(view,queue.selected,queue.items[queue.items.indexOf(queue.selected)+1],queue.season);
+          }catch(ignore){}
           // A playlist failure must not interrupt a video that has already started.
           if(Lampa.Player.playlist)try{Lampa.Player.playlist(playlist);}catch(ignore){
+            if(detach)detach();
             if(playlist.length>1)notify('Автоперехід між серіями недоступний');
           }
         }
-        if(!ask||!/\.m3u8(?:[?#]|$)/i.test(n.url)||Object.keys(available).length)return options(available);
+        if(!ask||!isHls(n.url)||Object.keys(available).length)return options(available);
         busy('Перевіряю якість',back,function(request,finish){
           request(n.url,p.base,function(err,body) {
-            if(/^(?:HTTP (?:401|403|451)|Сайт обмежив доступ)$/.test(err||'')){
+            var hls=inspectHls(err,body,n.url),msg=hls.issue;
+            if(msg){
               return finish(function(){
-                var msg='Джерело обмежило доступ до відео · '+err;
                 history[src.site.id]=true;progressState[src.site.id]=msg;src.issue=msg;
-                menu(msg,[entry('Інші джерела',src.site.name,show),entry('Назад','До вибраної картки',back)],back);
+                if(unavailable)return unavailable(msg);
+                var actions=[entry('Інші джерела',src.site.name,show),entry('Назад','До вибраної картки',back)];
+                var next=otherNativeFilm(src);
+                if(next)actions.unshift(next);
+                menu(msg,actions,back);
               });
             }
-            var ok=!err && /^\s*#EXTM3U/.test(body);
-            if(ok&&uaPlaylist(body))ua=true;
-            if(ok)separateAudio=/^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=AUDIO\b)(?=[^\r\n]*\bURI=")/im.test(body);
-            var separateSubs=ok&&/^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=SUBTITLES\b)(?=[^\r\n]*\bURI=")/im.test(body);
-            // Keep the master playlist when tracks live in separate playlists.
-            // Selecting a bare variant here would discard the audio track.
-            finish(function(){options(ok&&!separateAudio&&!separateSubs?variants(body,n.url):available,
-              separateAudio?'Авто · окрема звукова доріжка':separateSubs?'Авто · збережено субтитри':ok?'':'Плейлист не підтверджено · '+(err||'спробувати напряму'));});
+            if(hls.ua)ua=true;
+            separateAudio=hls.audio;
+            finish(function(){options(hls.formats,hls.note);});
           },4500);
         },null,view,function(){play(n.url);});
       }
