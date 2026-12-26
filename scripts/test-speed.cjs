@@ -13,7 +13,7 @@ function newApp(mode,scenario,serve,movie){
   const dom=new JSDOM('<main><div class="buttons--container"></div></main>',{url:'https://app.example.org/',runScripts:'outside-only'});
   const w=dom.window,$=w.$=require('jquery')(w),controllers={},events=[],pending=[],calls=[],played=[],notified=[];
   const uf=scenario.startsWith('uf'),tv=uf||scenario.startsWith('tv');
-  const prefs={},card=tv?{name:title,media_type:'tv',first_air_date:'2023'}:{title,media_type:'movie',release_date:'2023'};
+  const settings=[],prefs={},card=tv?{name:title,media_type:'tv',first_air_date:'2023'}:{title,media_type:'movie',release_date:'2023'};
   Object.assign(card,{id:553133,source:'tmdb'},movie);
   for(const id of ['us','en','kt','uf','fm','au','uk','at','ku','eu','kl','ua'])prefs['svitlo_beta_'+id]=id===(uf?'uf':'us');
   let screen,C,focus,active='content',menu,playlist;
@@ -36,6 +36,7 @@ function newApp(mode,scenario,serve,movie){
     Activity:{push:o=>{screen=new C(o);screen.activity={loader(){}};screen.create();$('body').append(screen.render(true));screen.start();},backward:()=>screen.destroy()},
     Controller:{add:(k,c)=>controllers[k]=c,enabled:()=>({name:active}),collectionSet(){},collectionFocus:el=>{focus=el;$(el).trigger('hover:focus');},toggle:k=>{active=k;controllers[k]?.toggle();}},
     Select:{show:m=>menu=m,hide:()=>menu=null,opened:()=>!!menu},
+    SettingsApi:{addComponent(){},addParam:o=>settings.push(o)},
     Storage:{get:(k,d)=>prefs[k]??d,set:(k,v)=>prefs[k]=v},Noty:{show:s=>notified.push(s)},
     Player:{play:item=>played.push(item),playlist:p=>playlist=p,opened:()=>!!played.length},
     Utils:{hash:x=>x},Timeline:{view:hash=>({hash,percent:0})},
@@ -48,7 +49,7 @@ function newApp(mode,scenario,serve,movie){
   };
   w.eval(beta);
   events[0]({type:'complite',object:{activity:{render:()=>$('main')}},data:{movie:card}});
-  return {$,w,card,prefs,enter,pick,pending,calls,played,notified,open:()=>enter('.view--svitlo-beta'),
+  return {$,w,card,prefs,settings,enter,pick,pending,calls,played,notified,open:()=>enter('.view--svitlo-beta'),
     move:dir=>controllers.content[dir](),back:()=>controllers.content.back(),get screen(){return screen;},get focus(){return focus;},get menu(){return menu;},
     get playlist(){return playlist;},close:()=>{if(screen?.available())screen.destroy();w.close();}};
 }
@@ -221,6 +222,8 @@ async function seriesChecks(mode,scenario){
   const {$,enter,pick,calls,played,pending}=app;
   const count=p=>calls.filter(x=>x.path===p).length;
   try{
+    // These cases intentionally exercise the opt-in legacy prefetch path.
+    app.prefs.svitlo_beta_quiet_playback=false;
     if(scenario==='ufOff')app.prefs.svitlo_beta_prepare=false;
     app.open();
     assert.equal($('.sv-tile').length,3,$('.sv-note').text());

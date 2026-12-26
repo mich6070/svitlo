@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.10 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.11 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.10';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.11';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -34,6 +34,20 @@
   function put(k,v) {Lampa.Storage.set(prefix+k,v);}
   function isOn(k,d) {return !/^(false|0|off|no)$/i.test(String(get(k,d?'true':'false')));}
   function webPlayerAllowed(){return isOn('web_player',false);}
+  function quietPlayback(){return isOn('quiet_playback',true);}
+  function androidPlayerAvailable(){
+    return !inBrowser() && !!(w.AndroidJS && typeof w.AndroidJS.openPlayer==='function');
+  }
+  function chosenPlayer(){return get('play_engine','lampa')==='android' && androidPlayerAvailable()?'android':'lampa';}
+  function playVia(item,engine){
+    var player=Lampa.Player,runas=typeof player.runas==='function';
+    // Some releases retain the previous launch mode and override item.launch_player.
+    if(runas)player.runas(engine);
+    try{player.play(item);}finally{
+      // External Android playback has no JS close event on some builds.
+      if(runas&&engine==='android')player.runas('');
+    }
+  }
   function clean(s) {return String(s||'').replace(/<[^>]*>/g,' ').replace(/[<>\x00-\x1f\x7f{}]/g,' ').replace(/\s+/g,' ').trim().slice(0,180);}
   function norm(s) {return clean(s).toLowerCase().replace(/[’‘'ʼ]/g,'').replace(/[^a-zа-яёіїєґ0-9]+/gi,' ').trim();}
   function find(re,s) {var m=re.exec(s||'');return m ? m[1] : '';}
@@ -1022,6 +1036,8 @@
     ".sv-screen.sv27.sv-single .sv-name{font-size:.98em}",
     ".sv-screen.sv27.sv-single .sv-tile{max-width:calc(100% - 6.5em)}",
     "}",
+    ".sv-screen.sv27.sv-no-motion,.sv-screen.sv27.sv-no-motion *,.sv-screen.sv27.sv-no-motion *:before,.sv-screen.sv27.sv-no-motion *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}",
+    ".sv-screen.sv27.sv-no-motion .sv-tile.focus .sv-cut,.sv-screen.sv27.sv-no-motion .sv-tile:hover .sv-cut{transform:none;box-shadow:0 0 0 .19em #fff}",
     "@media(prefers-reduced-motion:reduce){",
     ".sv-screen.sv27 .sv-cut{transition:none}",
     "}"
@@ -1220,7 +1236,7 @@
   function prepareNext(view,x,next,sn){
     if(!view||!view.available())return;
     dropNext(view);
-    if(!next||!isOn('prepare',true)||!isOn('uf',true)||host(sites[5])!=='uafix.net')return;
+    if(!next||quietPlayback()||!isOn('prepare',true)||!isOn('uf',true)||host(sites[5])!=='uafix.net')return;
     if(isUaPlayer(next.embed))return;
     var root=episodeRoot(x,sn);
     if(!root||episodeRoot(next,sn)!==root||next.num!==x.num+1)return;
@@ -1501,7 +1517,7 @@
     var page=null,channel=null,returnTile=null,backdrop=imagePath(card.backdrop_path,'w1280');
     var external=episodeIndex(card),extEnabled=function(){return !!external && isOn('uf',true) && (page && page.site.id==='uf'||host(sites[5])==='uafix.net');};
     var key='season_'+card.id;
-    root.addClass(series?'sv-series':'sv-movie');
+    root.addClass(series?'sv-series':'sv-movie').toggleClass('sv-no-motion',isOn('no_motion',true));
     function timelineUpdate(e){
       if(!alive||!e||!e.data)return;
       refreshProgress=true;
@@ -1521,6 +1537,14 @@
       if(self.menuStop)self.menuStop();
       if(self.seasonStop)self.seasonStop();
       dropNext(self);
+    };
+    // Before handing off video, invalidate all optional background work. A
+    // native Lampa build may not physically abort an HTTP request already sent.
+    this.quietForPlayback=function(){
+      if(self.searchStop)self.searchStop('playback');
+      if(self.busyStop)self.busyStop();
+      self.clearExtras();
+      metaTasks={};
     };
     this.available=function(){return alive;};
     function fit(){
@@ -2001,7 +2025,7 @@
     };
     this.render=function(js){return js?root[0]:root;};
     this.start=function(){
-      running=true;fit();
+      running=true;root.toggleClass('sv-no-motion',isOn('no_motion',true));fit();
       Lampa.Controller.add('content',{link:self,toggle:function(){if(refreshProgress)progress();focus(last);},
         up:function(){nav('up');},down:function(){nav('down');},left:function(){nav('left');},right:function(){nav('right');},
         back:function(){if(self.searchStop)self.searchStop();if(self.busyStop)self.busyStop();Lampa.Activity.backward();}});
@@ -2367,7 +2391,7 @@
         search();
       });
     }
-    var sourcesChanged=false;
+    var sourcesChanged=false,searchInterrupted=false;
     function sources() {
       order();
       var count=0,sorted=[];
@@ -2443,6 +2467,7 @@
       });
       if(!top.length)rows=other.splice(0,6).map(row);
       if(remaining)rows.push(entry('Оновити список','Триває пошук · '+remaining,show));
+      else if(searchInterrupted)rows.push(entry('Продовжити пошук','Фонові запити зупинено перед відтворенням',function(){search(false);}));
       if(!remaining && !matches.length && status.length && !successful){
         rows.push(entry('Повторити запит',inBrowser()?'Не вдалося прочитати каталоги через сервер':'Перевір з’єднання телевізора',search));
       }
@@ -2469,7 +2494,7 @@
     // The search can outlive the first result. Keep its requests independent of the
     // foreground player, and never change focus or reopen a view after cancellation.
     function search(refresh){
-      sourcesChanged=false;
+      sourcesChanged=false;searchInterrupted=false;
       recentPage=null;confirmedPage=null;failedPlayers={};
       if(view){
         view.clearExtras();
@@ -2488,8 +2513,14 @@
       var priorSite=indexedFilm?'uf':choicesForTitle(card).site;
       var closed=false,opened=false,grace=null,seen={},responded={};
       var background=view?{loading:function(){},available:function(){return !closed && view.available();}}:null;
-      function discard(){
+      function discard(reason){
         if(closed)return;
+        if(reason==='playback'&&remaining){
+          searchInterrupted=true;
+          enabled.forEach(function(s){
+            if(/^(?:Пошук…|Альтернативна назва)/.test(progressState[s.id]||''))progressState[s.id]='Зупинено перед відтворенням';
+          });
+        }
         closed=true;clearTimeout(grace);waiting=null;remaining=0;
         if(view && view.searchStop===discard)view.searchStop=null;
         if(background && background.busyStop)background.busyStop();
@@ -3156,12 +3187,13 @@
         function play(selected,explicit) {
           if(startedPlayback || (view&&(!view.available()||(token&&!view.render(true).contains(token)))))return;
           startedPlayback=true;
+          var engine=chosenPlayer(),externalPlayer=engine==='android';
           var season=Number(src.season)||0;
           path.forEach(function(label){if(/сезон|season/i.test(label))season=Number(find(/(\d+)/,label))||season;});
           function video(x) {
             var ep=isSeries(card)?(episodeNo(x.label)||nodes.indexOf(x)+1):0;
             var label=x.label==='Відтворити'?'':x.label;
-            var item={title:[src.label,season?'Сезон '+season:'',label].filter(Boolean).join(' · '),url:x===n?selected:x.url,launch_player:'lampa'};
+            var item={title:[src.label,season?'Сезон '+season:'',label].filter(Boolean).join(' · '),url:x===n?selected:x.url,launch_player:engine};
             if(x.subtitles&&x.subtitles.length)item.subtitles=x.subtitles;
             var qualities=x===n?available:x.formats;
             if(x!==n&&explicit&&qualities&&qualities[explicit])item.url=qualities[explicit];
@@ -3198,14 +3230,29 @@
               notify('Світло UA · помилка відтворення. Після повернення вибери інше джерело.');
             }
           }
+          if(quietPlayback()&&view&&view.quietForPlayback)view.quietForPlayback();
           leave();
           var stop=null,detach=null;
           try{
             if(view&&view.stopEpisodes)view.stopEpisodes();
+            if(externalPlayer){
+              if(view&&view.stopWatch)view.stopWatch();
+              // Android serializes its input over the native bridge. Only send
+              // already resolved items; lazy JS callbacks cannot cross it.
+              if(playlist.length>1)first.playlist=playlist.map(function(item){
+                var copy={};
+                Object.keys(item).forEach(function(k){if(typeof item[k]!=='function'&&k!=='playlist')copy[k]=item[k];});
+                return copy;
+              });
+              progressState[src.site.id]='Android · передано плеєру (відтворення не підтверджено)';
+              playVia(first,engine);
+              if(queue&&queue.items.length>1)notify('Android · наступну серію вибери в картці Світло UA');
+              return;
+            }
             if(queue)detach=attachEpisodes(view,queue,playlist,video,explicit);
             state('pending');
             stop=watchPlayback(playlist,state,view);
-            Lampa.Player.play(first);
+            playVia(first,engine);
             // On legacy builds without these events, store only the user's
             // selection. Never report playback as confirmed in diagnostics.
             if(!stop){state('unknown');remember();}
@@ -3213,7 +3260,7 @@
             if(stop)stop();
             if(detach)detach();
             history[src.site.id]=true;
-            progressState[src.site.id]='Lampa · помилка запуску';
+            progressState[src.site.id]=(externalPlayer?'Android':'Lampa')+' · помилка запуску';
             notify('Не вдалося запустити плеєр. Вибери інше джерело.');
             return show();
           }
@@ -3269,7 +3316,10 @@
     function add(param,name,description){api.addParam({component:id,param:param,field:{name:name,description:description}});}
     add({name:prefix+'ku_auto',type:'trigger',default:true},'Новинки KinoUkr в автопошуку','Для новинок увімкнено типово. Назву й рік перевіряємо за карткою. Потрібно увімкнути джерело KinoUkr.');
     add({name:prefix+'reserve',type:'trigger',default:true},'Автоматичний резерв','Усі ввімкнені джерела з точним збігом. Дублікати не витрачають спробу. При помилці штатного плеєра до двох запасних адрес того самого відео.');
-    add({name:prefix+'prepare',type:'trigger',default:true},'Готувати наступну серію UAFlix','Після запуску перевірити лише сторінку наступної серії. Відео завантажується після вибору.');
+    add({name:prefix+'play_engine',type:'select',values:{lampa:'Вбудований Lampa',android:'Android'},default:'lampa'},'Плеєр Світло UA',androidPlayerAvailable()?'Android використовує штатний механізм застосунку. Відкладені серії вибирай у картці.':'Android доступний лише в сумісному застосунку Android TV. Тут використовується Lampa.');
+    add({name:prefix+'quiet_playback',type:'trigger',default:true},'Зупиняти фоновий пошук при перегляді','Не запускати нові фонові запити й підготовку серій після запуску відео. Пошук можна продовжити вручну.');
+    add({name:prefix+'no_motion',type:'trigger',default:true},'Вимкнути анімації Світло UA','Без анімацій і збільшення карток при фокусі. Білу рамку збережено.');
+    add({name:prefix+'prepare',type:'trigger',default:true},'Готувати наступну серію UAFlix','Діє лише коли зупинку фонового пошуку вимкнено. Відео завантажується після вибору.');
     add({name:prefix+'web_player',type:'trigger',default:false},'Дозволити вбудований плеєр сайту','Вимкнено типово. У цьому режимі доступні лише штатний плеєр Lampa та вибір іншого джерела.');
     add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Вимкни для швидкого старту в автоматичній якості.');
     add({name:prefix+'info',type:'button'},'Режим · '+(inBrowser()?'Браузер':'Android TV'),inBrowser()?'Пошукові запити та сторінки обробляє сервер Світло UA β. Відео йде безпосередньо з джерела.':'Прямі запити з пристрою до джерел.');

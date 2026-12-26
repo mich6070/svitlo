@@ -160,19 +160,28 @@ function queue(mode,scenario){
   const start=scenario==='previous'?3:1;
   try{
     if(scenario==='legacy')delete player.close;
+    if(!['quiet','androidEngine'].includes(scenario))prefs.svitlo_beta_quiet_playback=false;
     if(scenario==='off')prefs.svitlo_beta_prepare=false;
+    if(scenario==='androidEngine'){w.AndroidJS.openPlayer=()=>{};prefs.svitlo_beta_play_engine='android';}
     app.open();enter('[data-episode="'+start+'"]');
     pick('Українська');pick('720');
     const list=app.playlist;
     assert.equal(played[0].url,media+start+(hls?'/low.m3u8':'.mp4'));
     assert.equal(played[0].playlist,undefined);
+    if(scenario==='androidEngine'){
+      assert.equal(played[0].launch_player,'android');assert.equal(app.playlist,undefined);
+      assert.equal(count(route(2)),0);assert.equal(count('/vod/2'),0);
+      assert.equal(pbus.count()+vbus.count(),0);assert.match(notified.join(' '),/наступну серію/);
+      enter('[data-episode="2"]');pick('Українська');pick('720');
+      assert.equal(played[1].episode,2);assert.equal(played[1].launch_player,'android');return;
+    }
     if(scenario==='legacy'){assert.equal(list.length,1);return;}
     assert.equal(list.map(v=>v.episode).join(','),'1,2,3');
     assert.equal(list[start-1],played[0]);
     const second=list[1];
     assert.equal(typeof second.url,'function');
     assert.equal(count('/vod/2'),0,'do not fetch a video address in advance');
-    assert.equal(count(route(2)),start===3||scenario==='off'?0:1);
+    assert.equal(count(route(2)),start===3||scenario==='off'||scenario==='quiet'?0:1);
     select(second);
     if(scenario==='join')pending[0].ok(embed(2));
     if(scenario==='repeat'){select(second);assert.equal(count('/vod/2'),1);pending[0].ok(source(2));}
@@ -216,7 +225,9 @@ function queue(mode,scenario){
     assert(!JSON.stringify(prefs).includes(media));
   }finally{app.close();}
 }
-for(const mode of ['web','android'])for(const scenario of ['next','hlsQuality','hlsAudio','hlsBlocked','hlsClose','previous','join','off','legacy','repeat','foreign','switch','close','destroy','blocked','wrong','season','other','ambiguous','signin','pageLogin']){
+for(const mode of ['web','android'])for(const scenario of ['next','hlsQuality','hlsAudio','hlsBlocked','hlsClose','previous','join','off','quiet','legacy','repeat','foreign','switch','close','destroy','blocked','wrong','season','other','ambiguous','signin','pageLogin']){
   try{queue(mode,scenario);console.log('PASS',mode,'queue',scenario);}
   catch(e){console.error('FAIL',mode,'queue',scenario,e);process.exitCode=1;}
 }
+
+try{queue('android','androidEngine');console.log('PASS android queue androidEngine');}catch(e){console.error('FAIL android queue androidEngine',e);process.exitCode=1;}

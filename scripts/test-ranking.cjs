@@ -33,6 +33,8 @@ function regression(mode,scenario){
     }
   },known?{name:'Банди Лондона',original_name:'Gangs of London',first_air_date:'2020',id:85021}:null);
   try{
+    // Explicitly exercise prefetch recovery when quiet playback is disabled.
+    a.prefs.svitlo_beta_quiet_playback=false;
     a.prefs.svitlo_beta_ask=false;
     if(known)a.prefs.svitlo_beta_season_85021=3;
     a.open();
