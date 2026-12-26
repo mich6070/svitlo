@@ -128,3 +128,60 @@ const cases=[
   ...['web','android'].flatMap(mode=>[true,false].map(q=>[mode+' quiet '+q,()=>checkQuiet(mode,q)]))
 ];
 for(const [name,test] of cases){try{test();console.log('PASS lite',name);}catch(e){console.error('FAIL lite',name,e);process.exitCode=1;}}
+
+// A user may choose a different playback engine for just this launch without
+// changing the saved default. Only devices with the native bridge offer Android.
+function perLaunchEngine(mode,bridge,desired){
+  const a=newApp(mode,'native',o=>{
+    if(o.path.endsWith('demo.html')){o.ok(page);return true;}
+    if(o.path==='/embed/1'){o.ok(movie);return true;}
+  });
+  try{
+    if(mode==='android'&&bridge)a.w.AndroidJS.openPlayer=()=>{};
+    a.prefs.svitlo_beta_play_engine='lampa';
+    a.open();a.enter('.sv-tile');
+    const row=a.menu.items.find(i=>i.title.startsWith('Плеєр ·'));
+    assert.equal(!!row,mode==='android'&&bridge);
+    if(row){
+      const calls=a.calls.length;
+      a.pick('Плеєр ·');a.pick(desired==='android'?'Android':'Lampa');
+      assert.equal(a.calls.length,calls,'switching engine must not cause more network requests');
+    }
+    a.pick('720');
+    assert.equal(a.played[0].launch_player,mode==='android'&&bridge?desired:'lampa');
+    assert.equal(a.prefs.svitlo_beta_play_engine,'lampa');
+    assert.equal(a.played[0].url,media+'low.mp4');
+  }finally{a.close();}
+}
+function distinctPlayers(mode){
+  const a=newApp(mode,'native',o=>{
+    if(o.path.endsWith('demo.html')){o.ok(page+'<iframe src="https://hdvbua.pro/embed/2"></iframe>');return true;}
+    if(o.path==='/embed/1'||o.path==='/embed/2'){
+      const id=o.path.endsWith('/1')?1:2;
+      o.ok('file:'+JSON.stringify([{title:'Українська',folder:[{title:'Фільм',file:media+'voice'+id+'.mp4'}]}]));return true;
+    }
+  });
+  try{
+    a.open();a.enter('.sv-tile');
+    const calls=a.calls.length;
+    a.pick('Інші плеєри та озвучення');
+    const choices=a.menu.items;
+    assert(choices.some(i=>i.title.includes('Плеєр 1')));
+    assert(choices.some(i=>i.title.includes('Плеєр 2')));
+    assert.equal(new Set(choices.map(i=>i.title)).size,choices.length);
+    a.pick('Плеєр 2');
+    assert.equal(a.calls.length,calls);
+    a.enter('.sv-tile');a.pick('▶');
+    assert.equal(a.played[0].url,media+'voice2.mp4');
+  }finally{a.close();}
+}
+for(const [name,test] of [
+  ['per-launch android',()=>perLaunchEngine('android',true,'android')],
+  ['per-launch lampa',()=>perLaunchEngine('android',true,'lampa')],
+  ['per-launch legacy',()=>perLaunchEngine('android',false,'lampa')],
+  ['per-launch web',()=>perLaunchEngine('web',false,'lampa')],
+  ['distinct players web',()=>distinctPlayers('web')],
+  ['distinct players android',()=>distinctPlayers('android')]
+]){
+  try{test();console.log('PASS lite',name);}catch(e){console.error('FAIL lite',name,e);process.exitCode=1;}
+}

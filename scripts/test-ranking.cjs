@@ -297,3 +297,36 @@ for(const mode of ['web','android'])for(const scenario of ['valid','wrongOrigina
   try{numberedUAFlix(mode,scenario);console.log('PASS',mode,'numbered UAFlix',scenario);}
   catch(e){console.error('FAIL',mode,'numbered UAFlix',scenario,e);process.exitCode=1;}
 }
+
+// A manual failure can offer another known catalogue for the same season,
+// but never silently substitute a result for another season.
+function seriesFailureAlternative(mode,sameSeason){
+  const a=newApp(mode,'tvChoice',o=>{
+    if(o.host==='uaserials.my'){
+      if(o.q)o.ok(result('short-img',1,title,'2023 · '+(sameSeason?'7':'1')+' сезон'));
+      else o.ok(direct(1));return true;
+    }
+    if(o.host==='kinotron.tv'){
+      if(o.q)o.ok(result('th-in',2,title,'2023 · 7 сезон'));
+      else o.fail(403);return true;
+    }
+  });
+  try{
+    enable(a,'kt');a.open();
+    a.enter('.sv-source');
+    const kt=a.menu.items.find(x=>x.subtitle.includes('KinoTron'));
+    assert(kt);a.menu.onSelect(kt);
+    assert.match(a.$('.sv-note').text(),/403/);
+    const shortcut=a.$('.sv-switch').text();
+    if(sameSeason){
+      assert.match(shortcut,/Перевірити · UASerials/);
+      a.enter('.sv-switch');
+      assert.equal(provider(a),'UASerials');
+    }else assert(!shortcut.includes('UASerials'));
+    assert.equal(a.played.length,0);
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const same of [true,false]){
+  try{seriesFailureAlternative(mode,same);console.log('PASS',mode,'series alternate',same);}
+  catch(e){console.error('FAIL',mode,'series alternate',same,e);process.exitCode=1;}
+}

@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.12 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.13 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.12';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.13';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1626,19 +1626,27 @@
       if(pendingSeason)selected=pendingSeason;
       wanted=pendingEpisode||Number($(returnTile).attr('data-episode'))||0;
     }
-    function voiceButton(voices){
-      return drop(action(channel.title,'voice','sv-voice',function(){
-        menu('Озвучення та плеєри',voices.map(function(g){
-          var o=entry(g.title,g.items.length+(series?' сер.':' вар.'),function(){
-            keepEpisode();
-            chosen=g.title;
-            if(page && trusted(page,card))choicesForTitle(card,page.site.id,voiceKey(chosen),g.host);
-            draw();
-          });
-          o.selected=g===channel;return o;
-        }),restore);
-      }));
+    function chooseVoice(voices,back){
+      menu('Плеєри й озвучення',voices.map(function(g){
+        var o=entry(g.title,[g.host,g.items.length+(series?' сер.':' вар.')].filter(Boolean).join(' · '),function(){
+          keepEpisode();
+          chosen=g.title;
+          if(page && trusted(page,card))choicesForTitle(card,page.site.id,voiceKey(chosen),g.host);
+          draw();
+        });
+        o.selected=g===channel;return o;
+      }),back||restore);
     }
+    function voiceButton(voices){
+      return drop(action(channel.title,'voice','sv-voice',function(){chooseVoice(voices,restore);}))
+        .attr('aria-label','Плеєри й озвучення · '+voices.length);
+    }
+    this.otherPlayers=function(back){
+      var voices=groups[selected]||[];
+      if(voices.length<2)return false;
+      if(typeof back==='function')chooseVoice(voices,back);
+      return true;
+    };
     function controls(sourceName,voices,externalLink){
       root.removeClass('sv-loading');actions.empty();infoLine();
       var src=drop(action(sourceName||'Вибрати джерело','stack','sv-source',function(){if(self.choose)self.choose();}));
@@ -1783,7 +1791,9 @@
       var saved=choicesForTitle(card);
       if(!chosen && saved.site===page.site.id && saved.voice){
         var pool=saved.player?choices.filter(function(g){return g.host===saved.player;}):[];
-        var preferredVoice=(pool.length?pool:choices).filter(function(g){return voiceKey(g.title)===saved.voice;})[0]||pool[0];
+        var preferredVoice=(pool.length?pool:choices).filter(function(g){
+          return voiceKey(g.title)===saved.voice||voiceKey(g.title.replace(/ · Плеєр \d+$/,''))===saved.voice;
+        })[0]||pool[0];
         if(preferredVoice)chosen=preferredVoice.title;
       }
       channel=choices.filter(function(g){return g.title===chosen;})[0]||choices[0]||null;
@@ -1872,7 +1882,7 @@
           if(leaves.length){
             var sn=s||Number(r.season)||1;
             var title=voice.join(' · ')||(multiple?'Плеєр '+(p.index+1):'Основне');
-            if(multiple&&voice.length)title+=' · '+domain(p.base);
+            if(multiple&&voice.length)title+=' · '+domain(p.base)+' · Плеєр '+(p.index+1);
             var group={title:title,voice:voice.join(' · '),host:domain(p.base),items:[]};
             (groups[sn]||(groups[sn]=[])).push(group);
             leaves.forEach(function(n,i){
@@ -2895,6 +2905,19 @@
         if(view){
           if(r.site.id==='uf' && linkedRow() && r.href===linkedRow().href)return view.webIndex(r,episodeIndex(card),null,!auto);
           var more=(!auto&&r.site.id==='ua'?seriesShortcut(results,r,history,loadItem):null)||guideAction();
+          if(!more && isSeries(card)){
+            var requested=Number(target.season)||Number(r.season);
+            var candidate=results.filter(function(v){
+              if(v.site.id===r.site.id||v.site.id==='fm'||v.issue||!automatic(v)||history[v.site.id])return false;
+              var coverage=seasonNumbers(v);
+              return !requested||(coverage[requested]&&(!v.total||v.total>=requested));
+            })[0];
+            if(candidate)more=entry('Перевірити · '+candidate.site.name,
+              candidate.label+(requested?' · Сезон '+requested:''),function(){
+                if(requested)view.selectEpisode(requested,Number(target.episode)||0);
+                loadItem(candidate);
+              });
+          }
           if(!more && !isSeries(card)){
             var next=sameFilm(r).filter(function(v){return !history[v.site.id]&&!attempted[v.site.id];})[0];
             if(next)more=entry('Перевірити · '+next.site.name,next.label,function(){loadItem(next);});
@@ -3184,7 +3207,7 @@
         menu([r.site.name].concat(path.slice(-2)).join(' · '),rows,back);
       }
       function quality(p,n,nodes,path,back,override,token,ua,queue,unavailable) {
-        var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false;
+        var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false,engineChoice=chosenPlayer();
         function openSource(){leave();openPage(src.href);}
         function options(formats,warning) {
           available=formats||{};
@@ -3193,6 +3216,20 @@
           var keys=Object.keys(formats).sort(function(a,b){return parseInt(b,10)-parseInt(a,10);});
           var rows=[entry('▶  Відтворити',warning||('Авто · '+domain(p.base)),function(){play(n.url);})];
           keys.forEach(function(k){rows.push(entry(k,'Вибрати якість',function(){play(formats[k],k);}));});
+          if(androidPlayerAvailable())rows.push(entry('Плеєр · '+(engineChoice==='android'?'Android':'Lampa'),
+            'Вибрати лише для цього запуску',function(){
+              var engines=[['lampa','Lampa'],['android','Android']].map(function(pair){
+                var o=entry(pair[1],pair[0]==='lampa'?'Штатний плеєр':'Системний відеоплеєр',function(){
+                  engineChoice=pair[0];options(available,warning);
+                });
+                o.selected=pair[0]===engineChoice;return o;
+              });
+              menu('Вибери плеєр',engines,function(){options(available,warning);});
+            }));
+          if(view&&view.otherPlayers&&view.otherPlayers())rows.push(entry('Інші плеєри та озвучення',
+            'Варіанти поточного джерела',function(){
+              if(!view.otherPlayers(function(){options(available,warning);}))options(available,warning);
+            }));
           rows.push(entry('Інші джерела',src.site.name,show));
           if(webPlayerAllowed())rows.push(entry('Відкрити сайт у браузері',domain(src.href),openSource));
           menu(src.label+(n.label!=='Відтворити'?' · '+n.label:''),rows,back);
@@ -3201,7 +3238,7 @@
         function play(selected,explicit) {
           if(startedPlayback || (view&&(!view.available()||(token&&!view.render(true).contains(token)))))return;
           startedPlayback=true;
-          var engine=chosenPlayer(),externalPlayer=engine==='android';
+          var engine=engineChoice==='android'&&androidPlayerAvailable()?'android':'lampa',externalPlayer=engine==='android';
           var season=Number(src.season)||0;
           path.forEach(function(label){if(/сезон|season/i.test(label))season=Number(find(/(\d+)/,label))||season;});
           function video(x) {
