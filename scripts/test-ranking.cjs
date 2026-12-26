@@ -252,3 +252,48 @@ for(const mode of ['web','android']){
     console.log('PASS',mode,'recover same episode on another source');
   }catch(e){console.error('FAIL',mode,'recover same episode',e);process.exitCode=1;}finally{a.close();}
 }
+
+// A numbered localized title is eligible only after independent page identity
+// confirmation. Fixture contains no embedded player or media URL.
+function numberedUAFlix(mode,scenario){
+  const title='Мандрівники: Велика пригода',numbered='Мандрівники 3: Велика пригода',
+    original='Travellers: Great Adventure',slug='/films/fixture-numbered/';
+  const a=newApp(mode,'movie',o=>{
+    if(o.host!=='uafix.net')return;
+    if(o.q){
+      if(scenario==='denied')o.fail(403);
+      else if(scenario==='empty')o.ok('<div id="dle-content"></div>');
+      else o.ok('<a class="sres-wrap" href="'+slug+'"><span class="sres-text">'+numbered+'</span></a><b>2026</b>');
+      return true;
+    }
+    if(o.path===slug){
+      o.ok('<link rel="canonical" href="https://uafix.net'+(scenario==='wrongCanonical'?'/films/other/':slug)+'">'+
+        '<title>'+numbered+' ('+(scenario==='wrongYear'?'2025':'2026')+')</title>'+
+        '<h1 id="ftitle">'+numbered+' дивитись онлайн</h1><div class="eng-rus">'+
+        (scenario==='wrongOriginal'?'Different Film':original)+'</div><p>Прем’єра</p>');
+      return true;
+    }
+    assert.fail('unexpected non-catalogue request');
+  },{title,original_title:original,release_date:'2026',id:555555});
+  try{
+    a.prefs.svitlo_beta_us=false;enable(a,'uf');a.open();
+    a.enter('.sv-source');
+    const diag=a.menu.items.find(x=>x.title==='Джерела й діагностика');
+    assert(diag);
+    if(scenario==='valid'){
+      assert.equal(provider(a),'UAFlix');
+      assert(a.menu.items.some(x=>x.title===numbered&&x.subtitle.includes('UAFlix')));
+      assert.equal(a.calls.filter(o=>o.path===slug).length,1);
+    }else{
+      assert.match(diag.subtitle,/UAFlix:/);
+      if(scenario==='denied')assert.match(diag.subtitle,/403/);
+      if(scenario==='empty')assert.match(diag.subtitle,/Точних збігів 0/);
+      assert.equal(a.$('.sv-tile').length,0);
+      assert(!a.played.length);
+    }
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const scenario of ['valid','wrongOriginal','wrongYear','wrongCanonical','denied','empty']){
+  try{numberedUAFlix(mode,scenario);console.log('PASS',mode,'numbered UAFlix',scenario);}
+  catch(e){console.error('FAIL',mode,'numbered UAFlix',scenario,e);process.exitCode=1;}
+}

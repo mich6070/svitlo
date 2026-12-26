@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.11 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.12 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.11';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.12';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -2471,6 +2471,10 @@
       if(!remaining && !matches.length && status.length && !successful){
         rows.push(entry('Повторити запит',inBrowser()?'Не вдалося прочитати каталоги через сервер':'Перевір з’єднання телевізора',search));
       }
+      var sourceSummary=enabledCount?'Відповіли '+successful+' з '+enabledCount:'Увімкни хоча б одне джерело';
+      if(!top.some(function(r){return r.site.id==='uf';}))
+        sourceSummary+=' · UAFlix: '+(!isOn('uf',true)?'Вимкнено':progressState.uf||'Без запиту');
+      rows.push(entry('Джерела й діагностика',sourceSummary,sources));
       if(isOn(fm.id,true)&&host(fm))rows.push(entry('Filmix · пошук',filmixCatalogueIssue()?'Каталог недоступний · '+filmixCatalogueIssue():filmixTitle()+' · за запитом',filmixLookup));
       if(isOn('ku',true)&&host(ku)===ku.domain)rows.push(entry('KinoUkr · новинки','Перевірити назву в останніх надходженнях',recent));
       var aliases=titleSet(card).filter(function(t){return norm(t)!==norm(name)&&norm(t)!==norm(original);});
@@ -2480,7 +2484,6 @@
       if(original && norm(q)!==norm(original))rows.push(entry('Шукати за оригіналом',original,function(){q=original;search();}));
       if(q!==name)rows.push(entry('Шукати за назвою картки',name,function(){q=name;search();}));
       rows.push(entry('Змінити запит',q,edit));
-      rows.push(entry('Джерела й діагностика',status.length ? 'v'+version+' · '+(inBrowser()?'Веб':'Android TV')+' · Відповіли '+successful+' з '+enabledCount:'Увімкни хоча б одне джерело',sources));
       if(other.length)rows.push(entry('Інші збіги ('+other.length+')','Переглянути всі варіанти',function(){menu(q,other.map(row),show);}));
       if(inBrowser() && status.length)rows.push(entry('Відкрити пошук на сайті','В окремій вкладці',function(){
         menu('Пошук · '+q,sites.filter(function(s){return s.id!=='ku'&&isOn(s.id,s.initial)&&host(s);}).map(function(s){
@@ -2673,8 +2676,11 @@
                 // single unambiguous title card, never a player during search.
                 if(!err&&!checked&&s.id==='uf'&&d===s.domain&&cardYear&&!isSeries(card)&&!all.some(exact)){
                   var films=all.filter(function(row){
-                    return !row.year&&trusted(row,card)&&named(row,card)&&named(row,{title:q})&&
-                      /^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(row.href);
+                    if(conflict(row,card)||!/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(row.href))return false;
+                    // A part number in the catalogue title is a candidate, not proof.
+                    // Keep the single-card verification budget and respect edited queries.
+                    return (!row.year&&trusted(row,card)&&named(row,card)&&named(row,{title:q}))||
+                      (numberedTitle(row,card)&&card.original_title&&(norm(q)===norm(name)||norm(q)===norm(original)));
                   });
                   if(films.length===1){
                     checked=true;
@@ -2685,8 +2691,16 @@
                       var verified=null,variants=[];
                       try{
                         verified=uaFilmCard(film,body,card);
-                        if(verified)variants=filmTabs(film,body,card,verified);
-                      }catch(ignore){}
+                        if(verified&&numberedTitle(film,card)){
+                          var heading=txt(verified,'h1#ftitle').replace(/\s+дивит(?:ись|ися)\s+онлайн.*$/i,'');
+                          var originalName=txt(verified,'.eng-rus');
+                          // Never infer identity solely from the shared subtitle.
+                          if(matchTitle(heading)!==matchTitle(film.label)||!originalName||
+                              norm(originalName)!==norm(card.original_title))verified=null;
+                          else film.alt=originalName;
+                        }
+                        if(verified&&!numberedTitle(film,card))variants=filmTabs(film,body,card,verified);
+                      }catch(ignore){verified=null;}
                       if(verified){
                         film.year=cardYear;film.kind='movie';
                         if(variants.length)film.filmChoices=variants;
