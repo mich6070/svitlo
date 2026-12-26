@@ -185,3 +185,100 @@ for(const [name,test] of [
 ]){
   try{test();console.log('PASS lite',name);}catch(e){console.error('FAIL lite',name,e);process.exitCode=1;}
 }
+
+// Catalogue queue: deferred responses reveal real concurrency and late callbacks.
+function queueLimit(mode,lite,earlyCancel){
+  const waiting=[];
+  const a=newApp(mode,'native',o=>{
+    if(o.q){waiting.push(o);return true;}
+    assert.fail('An empty/denied catalogue must not start a player');
+  },{original_title:'Alternative title'});
+  try{
+    for(const id of ['en','kl','kt','au','uf'])a.prefs['svitlo_beta_'+id]=true;
+    a.prefs.svitlo_beta_lite_mode=lite;
+    const limit=lite?2:3;
+    a.open();
+    assert.equal(waiting.length,limit,'catalogue concurrency');
+    if(earlyCancel){
+      a.back();
+      waiting.slice().forEach(o=>{assert(o.net.cancelled);o.fail(403);});
+      assert.equal(waiting.length,limit,'no queued requests after closing');
+      return;
+    }
+    waiting[0].fail(403);
+    assert.equal(waiting.length,limit+1,'release one slot after 403');
+    waiting[1].fail(429);
+    assert.equal(waiting.length,limit+2,'release one slot after 429');
+    for(let i=2;i<waiting.length;i++)waiting[i].fail(503);
+    assert.equal(waiting.length,6);
+    assert.equal(new Set(waiting.map(o=>o.host)).size,6,'do not retry denied catalogues or rate limits');
+    assert(!a.played.length);
+    if(!a.menu)a.enter('.sv-opts');
+    if(a.menu?.items.some(x=>x.title==='Джерела й діагностика'))a.pick('Джерела й діагностика');
+    assert(a.menu.items.some(x=>/HTTP 403.*Доступ відхилено/.test(x.subtitle)));
+    assert(a.menu.items.some(x=>/HTTP 429.*Ліміт запитів/.test(x.subtitle)));
+  }finally{a.close();}
+}
+function liteQuality(mode,cap,ask){
+  const a=newApp(mode,'native',o=>{
+    if(o.path.endsWith('demo.html')){o.ok(page);return true;}
+    if(o.path==='/embed/1'){
+      o.ok('file:"[2160p]'+media+'4k.mp4,[1080p]'+media+'full.mp4,[720p]'+media+'low.mp4"');return true;
+    }
+  },{backdrop_path:'/example.jpg'});
+  try{
+    a.prefs.svitlo_beta_lite_mode=true;
+    a.prefs.svitlo_beta_lite_height=cap;
+    a.prefs.svitlo_beta_ask=ask;
+    a.prefs.svitlo_beta_no_motion=false;
+    a.prefs.svitlo_beta_quiet_playback=false;
+    a.open();
+    assert(a.$('.sv-screen').hasClass('sv-no-motion'));
+    assert.match(a.$('.sv-art').attr('src'),/w780/);
+    a.enter('.sv-tile');
+    if(ask){
+      assert.match(a.menu.items.find(x=>x.title.startsWith('▶')).subtitle,new RegExp('Lite · '+cap+'p'));
+      a.pick('▶');
+    }
+    assert.equal(a.played[0].url,media+(cap==='720'?'low':'full')+'.mp4');
+  }finally{a.close();}
+}
+for(const mode of ['web','android']){
+  for(const lite of [false,true])for(const cancel of [false,true]){
+    try{queueLimit(mode,lite,cancel);console.log('PASS queue',mode,lite,cancel);}
+    catch(e){console.error('FAIL queue',mode,lite,cancel,e);process.exitCode=1;}
+  }
+  for(const cap of ['720','1080'])for(const ask of [false,true]){
+    try{liteQuality(mode,cap,ask);console.log('PASS lite quality',mode,cap,ask);}
+    catch(e){console.error('FAIL lite quality',mode,cap,ask,e);process.exitCode=1;}
+  }
+}
+function quietQueue(mode){
+  let blocked=[];
+  const a=newApp(mode,'native',o=>{
+    if(o.q&&o.host!=='uaserials.my'){blocked.push(o);return true;}
+    if(o.path.endsWith('demo.html')){o.ok(page);return true;}
+    if(o.path==='/embed/1'){o.ok(movie);return true;}
+  });
+  try{
+    for(const id of ['en','kl','kt','au','uf'])a.prefs['svitlo_beta_'+id]=true;
+    a.prefs.svitlo_beta_lite_mode=true;
+    a.prefs.svitlo_beta_quiet_playback=false;
+    a.prefs.svitlo_beta_web_player=true;
+    a.prefs.svitlo_beta_titles=JSON.stringify([{key:'tmdb_movie_553133_2023',site:'us'}]);
+    a.open();
+    assert.equal(blocked.length,2);
+    assert(a.$('.sv-tile').length);
+    a.enter('.sv-tile');a.pick('▶');
+    assert.equal(a.played.length,1);
+    const count=a.calls.length;
+    blocked.slice().forEach(o=>{assert(o.net.cancelled);o.fail(403);});
+    assert.equal(a.calls.length,count,'late callback must not activate a queued catalogue');
+    a.enter('.sv-opts');a.pick('Джерела й діагностика');
+    assert(a.menu.items.filter(r=>/Зупинено перед відтворенням/.test(r.subtitle)).length>=4);
+  }finally{a.close();}
+}
+for(const mode of ['web','android']){
+  try{quietQueue(mode);console.log('PASS queue playback cancellation',mode);}
+  catch(e){console.error('FAIL queue playback cancellation',mode,e);process.exitCode=1;}
+}
