@@ -245,7 +245,8 @@ async function test(web,scenario){
         assert.equal(count(second),2);assert.equal(count('hdvbua.pro'),1);
       }else{
         assert.equal(count(second,true),scenario==='cacheExpired'?2:1);
-        assert.equal(count(first,true),['cacheFailure','cacheExpired'].includes(scenario)?2:1);
+        // A catalogue-level 403 is paused across new cards in this session.
+        assert.equal(count(first,true),scenario==='cacheExpired'?2:1);
         assert.equal(count('hdvbua.pro'),2);
         if(scenario==='cacheRefresh'){
           $('.sv-source').trigger('hover:enter');pick('Оновити результати');
