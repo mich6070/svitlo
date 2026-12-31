@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.15 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.16 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.15';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.16';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -15,7 +15,34 @@
   }
   w.svitloUaBetaBoot = true;
   w.svitloUaBetaBuild = version;
-  var icon = '<svg viewBox="0 0 32 32" width="32" height="32" xmlns="http://www.w3.org/2000/svg"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2.5"/><path fill="currentColor" d="M12 8.5v15l12-7.5z"/></svg>';
+  // Festive identity: original vector artwork, with no images, timers or network requests.
+  var icon = [
+    '<svg class="sv-holiday-icon" viewBox="0 0 32 32" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">',
+    '<circle cx="16" cy="16" r="14.7" fill="#101d36" stroke="#f2c969" stroke-width="1.15"/>',
+    '<path d="M5.9 25.6Q16 28.2 26.1 25.6" fill="none" stroke="#c4e8fd" stroke-width="1.2" stroke-linecap="round"/>',
+    '<path d="M14.5 22.7h3v3.1h-3z" fill="#f0bd68"/>',
+    '<path d="M16 6.9l5.7 8h-2.8l5.6 8.3H7.5l5.6-8.3h-2.8z" fill="#1ba47c" stroke="#75e2b1" stroke-width=".75" stroke-linejoin="round"/>',
+    '<path d="M16 7.4l-4.9 7.1h3.1l-5.5 8h7.3z" fill="#40c394"/>',
+    '<path class="sv-holiday-star" d="M16 1.9l1.25 2.55 2.8.4-2.02 1.97.48 2.78L16 8.3l-2.51 1.3.48-2.78-2.02-1.97 2.8-.4z" fill="#ffe395" stroke="#f5ba58" stroke-width=".4" stroke-linejoin="round"/>',
+    '<path d="M14.3 14.8v6l4.9-3z" fill="#fff8de"/>',
+    '<circle cx="11.3" cy="19.9" r=".96" fill="#f76d78"/><circle cx="20.9" cy="20.5" r=".9" fill="#f5d67b"/>',
+    '<circle class="sv-holiday-snow-a" cx="6.2" cy="12.2" r=".92" fill="#e7f7ff"/>',
+    '<circle class="sv-holiday-snow-b" cx="25.6" cy="11.8" r=".83" fill="#e7f7ff"/>',
+    '<circle cx="6.9" cy="21.1" r=".52" fill="#e7f7ff"/><circle cx="24.6" cy="7.3" r=".55" fill="#e7f7ff"/>',
+    '</svg>'
+  ].join('');
+  var holidayStyle=[
+    '@keyframes svHolidaySnow{0%{transform:translateY(-2px);opacity:.35}35%,65%{opacity:1}100%{transform:translateY(5px);opacity:.08}}',
+    '@keyframes svHolidayStar{0%,100%{opacity:.78}50%{opacity:1}}',
+    'html.sv-holiday-animate .sv-holiday-icon .sv-holiday-snow-a{animation:svHolidaySnow 3.8s ease-in-out infinite}',
+    'html.sv-holiday-animate .sv-holiday-icon .sv-holiday-snow-b{animation:svHolidaySnow 4.6s ease-in-out -1.9s infinite}',
+    'html.sv-holiday-animate .sv-holiday-icon .sv-holiday-star{animation:svHolidayStar 3.2s ease-in-out infinite}',
+    '@media(prefers-reduced-motion:reduce){html.sv-holiday-animate .sv-holiday-icon .sv-holiday-snow-a,html.sv-holiday-animate .sv-holiday-icon .sv-holiday-snow-b,html.sv-holiday-animate .sv-holiday-icon .sv-holiday-star{animation:none!important}}'
+  ].join('\n');
+  function syncHolidayMotion(){
+    // Keep the small festive icon independent of larger card transitions.
+    $(w.document.documentElement).toggleClass('sv-holiday-animate',!liteMode()&&isOn('holiday_motion',true));
+  }
   var sites = [
     ['us','UASerials','uaserials.my','a.short-img, a.short-item, a.short-link'],
     ['en','Енеїда','eneyida.tv','a.short_title, .short_title a'],
@@ -3471,7 +3498,8 @@
     add({name:prefix+'lite_mode',type:'trigger',default:false},'Lite · слабкий телевізор','Два пошукові завдання, менший кеш і зображення, без анімацій, фонових запитів під час перегляду та додаткового порівняння джерел.');
     add({name:prefix+'lite_height',type:'select',values:{'720':'До 720p','1080':'До 1080p'},default:'1080'},'Lite · бажана якість','Вибирає найкращу явно доступну якість у цих межах. Якщо варіантів немає, збережено оригінальний потік. Не є жорстким обмеженням плеєра.');
     add({name:prefix+'quiet_playback',type:'trigger',default:true},'Зупиняти фоновий пошук при перегляді','Не запускати нові фонові запити й підготовку серій після запуску відео. Пошук можна продовжити вручну.');
-    add({name:prefix+'no_motion',type:'trigger',default:true},'Вимкнути анімації Світло UA','Без анімацій і збільшення карток при фокусі. Білу рамку збережено.');
+    add({name:prefix+'no_motion',type:'trigger',default:true},'Вимкнути анімації карток','Без анімацій і збільшення карток при фокусі. Білу рамку збережено.');
+    add({name:prefix+'holiday_motion',type:'trigger',default:true},'Анімована новорічна іконка','Сніг і м’яке мерехтіння зірки. У Lite-режимі іконка завжди статична.');
     add({name:prefix+'prepare',type:'trigger',default:true},'Готувати наступну серію UAFlix','Діє лише коли зупинку фонового пошуку вимкнено. Відео завантажується після вибору.');
     add({name:prefix+'web_player',type:'trigger',default:false},'Дозволити вбудований плеєр сайту','Вимкнено типово. У цьому режимі доступні лише штатний плеєр Lampa та вибір іншого джерела.');
     add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Вимкни для швидкого старту в автоматичній якості.');
@@ -3490,6 +3518,12 @@
     $=w.jQuery||w.$;
     if(!$)return;
     started=true;
+    $('<style id="svitlo-holiday-style"></style>').text(holidayStyle).appendTo('head');
+    syncHolidayMotion();
+    var storageBus=Lampa.Storage&&Lampa.Storage.listener;
+    if(storageBus&&typeof storageBus.follow==='function')storageBus.follow('change',function(e){
+      if(e&&(e.name===prefix+'lite_mode'||e.name===prefix+'holiday_motion'))syncHolidayMotion();
+    });
     // Source choices belong to this channel. Defaults are applied by isOn, never copied at boot.
     var supportsScreen=!!(Lampa.Component && Lampa.Component.add && Lampa.Activity && Lampa.Activity.push);
     if(supportsScreen){
@@ -3498,6 +3532,7 @@
     }
     Lampa.Listener.follow('full',function(e){
       if(!e || (e.type!=='complite' && e.type!=='complete') || !e.data || !e.data.movie)return;
+      syncHolidayMotion();
       var a=e.object && e.object.activity, root=a && a.render ? $(a.render()):$(document);
       if(root.find('.view--svitlo-beta').length)return;
       var btn=$('<div class="full-start__button selector view--svitlo-beta">'+icon+'<span>Світло UA β</span></div>');
