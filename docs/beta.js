@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.20 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.21 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.20';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.21';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -2599,6 +2599,35 @@
       }
       return true;
     }
+    // Report the actual rejection reason for each row rather than guessing
+    // from the first result. A missing year alone does not reject a series.
+    function rejection(r){
+      var issue=conflict(r,card);
+      if(issue==='Інший рік')return 'Інший рік ('+r.year+' ≠ '+cardYear+')';
+      if(issue)return issue;
+      if(r.score<75)return 'Інша назва / немає підтвердженого збігу';
+      if(!isSeries(card)&&cardYear&&r.year!==cardYear&&idMatch(r,card)!==1)
+        return r.year?'Інший рік ('+r.year+' ≠ '+cardYear+')':'Рік невідомий';
+      if(isSeries(card)&&target.season){
+        var known=seasonNumbers(r);
+        if((Object.keys(known).length&&!known[+target.season])||(r.total&&+target.season>r.total))
+          return 'Немає сезону '+target.season;
+      }
+      return 'Збіг не підтверджено';
+    }
+    function catalogueSummary(items,accepted){
+      var counts={},reasons=[];
+      items.forEach(function(r){
+        if(automatic(r))return;
+        var reason=rejection(r);
+        if(!counts[reason]){counts[reason]=0;reasons.push(reason);}
+        counts[reason]++;
+      });
+      reasons.sort(function(a,b){return counts[b]-counts[a];});
+      var shown=reasons.slice(0,3).map(function(reason){return reason+' ×'+counts[reason];});
+      if(reasons.length>3)shown.push('Інші причини ×'+reasons.slice(3).reduce(function(n,r){return n+counts[r];},0));
+      return 'Точних збігів '+accepted+' з '+items.length+(shown.length?' · '+shown.join(' / '):'');
+    }
     function relevant(r){return isOn(r.site.id,r.site.initial)&&(r.score>0||idMatch(r,card)>0||r.indexed||r.guide);}
     function order(){
       var prior=choicesForTitle(card),preferred=get('last',''),tv=isSeries(card),coverage={};
@@ -2763,10 +2792,8 @@
         if(r.site.id==='fm')details.push('Картка · відео не підтверджено');
         if(r.issue)details.push(r.issue);
         if(history[r.site.id]&&!r.issue)details.push('Картку знайдено · відео недоступне');
-        var issue=conflict(r,card);
-        if(issue)details.push(issue);
-        if(cardYear && !r.year && !isSeries(card))details.push('Рік невідомий');
-        if(!issue&&r.score<75)details.push('Інша назва');
+        if(!automatic(r))details.push(rejection(r));
+        else if(cardYear&&!r.year&&idMatch(r,card)!==1)details.push('Рік не зазначено в каталозі');
         var o=entry(r.label,details.join('  ·  '),function(){last=r.href;loadItem(r);});
         if(last===r.href)o.selected=true;
         return o;
@@ -2895,11 +2922,10 @@
           items.forEach(include);
           if(!err && !responded[s.id]){successful++;responded[s.id]=true;}
           var accepted=items.filter(automatic).length,announced=items.filter(function(r){return r.announcement&&automatic(r);}).length;
-          var reason=items.length&&!accepted?(conflict(items[0],card)||(!items[0].year&&cardYear?'Рік невідомий':'Немає точного збігу')):'';
           if(items[0]&&items[0].guide)progressState[s.id]='Збережений список серій';
           else if(!history[s.id]){
             progressStage[s.id]=stage||'Каталог';
-            progressState[s.id]=err||((cached?'Кеш · ':'')+(reason||('Точних збігів '+accepted+' з '+items.length))+(announced?' · Анонсів '+announced:''));
+            progressState[s.id]=err||((cached?'Кеш · ':'')+catalogueSummary(items,accepted)+(announced?' · Анонсів '+announced:''));
           }
           status[s.order]=s.name+' '+(err||items.length);
           remaining--;

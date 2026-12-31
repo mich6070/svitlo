@@ -330,3 +330,54 @@ for(const mode of ['web','android'])for(const same of [true,false]){
   try{seriesFailureAlternative(mode,same);console.log('PASS',mode,'series alternate',same);}
   catch(e){console.error('FAIL',mode,'series alternate',same,e);process.exitCode=1;}
 }
+
+// Diagnostic regression: aggregate the catalogue rows, not the first one.
+// Do not change accepted candidates or retry failed resources.
+function diagnosticRows(mode,kind){
+  const a=newApp(mode,kind==='movieUnknown'?'movieDiagnostic':'tvDiagnostic',o=>{
+    if(o.host==='uaserials.my'){
+      if(o.q){
+        if(kind==='movieUnknown')o.ok(result('short-img',1,title,''));
+        else if(kind==='seriesUnknown')o.ok(result('short-img',1,title,''));
+        else o.ok(result('short-img',1,'Інший твір','')+
+          result('short-img',2,title,'2018 · 2 сезон')+
+          result('short-img',3,title,'2019 · 3 сезон','data-tmdb-id="999"'));
+      }else{
+        if(kind==='movieUnknown')o.ok('<h1>'+title+'</h1>');
+        else{assert.equal(kind,'seriesUnknown','do not request rejected catalogue rows');o.fail(404);}
+      }
+      return true;
+    }
+    if(o.host==='eneyida.tv'){
+      if(o.q)o.ok(result('short_title',4,title,'2016'));
+      else o.fail(404);
+      return true;
+    }
+    assert.fail('unexpected request');
+  },kind==='movieUnknown'?{title,release_date:'2016'}:{name:title,first_air_date:'2016'});
+  try{
+    if(kind==='mixed')enable(a,'en');
+    a.open();a.enter('.sv-opts');a.pick('Джерела й діагностика');
+    const us=a.menu.items.find(x=>x.title.includes('UASerials'));
+    assert(us);
+    if(kind==='mixed'){
+      assert.match(us.subtitle,/Точних збігів 0 з 3/);
+      assert.match(us.subtitle,/Інша назва/);
+      assert.match(us.subtitle,/Інший рік \(2018 ≠ 2016\)/);
+      assert.match(us.subtitle,/Інший ідентифікатор/);
+      assert.doesNotMatch(us.subtitle,/Рік невідомий/);
+      const en=a.menu.items.find(x=>x.title.includes('Енеїда'));
+      assert.match(en.subtitle,/HTTP 404.*Ресурс відсутній/);
+    }else if(kind==='seriesUnknown'){
+      assert.match(us.subtitle,/HTTP 404/);
+      assert.doesNotMatch(us.subtitle,/Рік невідомий/);
+    }else{
+      assert.match(us.subtitle,/Точних збігів 0 з 1.*Рік невідомий/);
+    }
+    assert.equal(a.played.length,0);
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const kind of ['mixed','seriesUnknown','movieUnknown']){
+  try{diagnosticRows(mode,kind);console.log('PASS',mode,'catalogue diagnostic',kind);}
+  catch(e){console.error('FAIL',mode,'catalogue diagnostic',kind,e);process.exitCode=1;}
+}
