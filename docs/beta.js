@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.19 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.20 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.19';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.20';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -989,6 +989,7 @@
     ".sv-screen.sv27 .sv-btn .sv-arrow{width:1em;height:1em;margin:0 -.15em 0 .52em}",
     ".sv-screen.sv27 .sv-source{padding-left:.58em}",
     ".sv-screen.sv27 .sv-mark{display:inline-flex;align-items:center;justify-content:center;width:2.08em;height:2.08em;margin-right:.76em;flex-shrink:0;letter-spacing:-.03em;font-style:normal;border-radius:.56em;font-size:.69em;line-height:1;color:#12171c;font-weight:800}",
+    ".sv-screen.sv27 .sv-btn.sv-collection-open{color:#ffda7b;background:rgba(67,54,31,.88)}",
     ".sv-screen.sv27 .sv-btn.sv-opts{margin-left:auto;margin-right:0;color:#e1e6ef;background:rgba(33,40,51,.89)}",
     ".sv-screen.sv27 .sv-btn.sv-resume{background:#ffd054;color:#11151b;font-weight:720}",
     ".sv-screen.sv27 .sv-btn.focus,.sv-screen.sv27 .sv-btn:hover{background:#fff;color:#0b1017;box-shadow:0 0 0 .1em #fff}",
@@ -1565,9 +1566,9 @@
     var api=Lampa.Api&&Lampa.Api.sources&&Lampa.Api.sources.tmdb;
     return api&&typeof api.get==='function'?api:null;
   }
-  function collectionData(card,raw){
+  function collectionData(card,raw,knownRef){
     if(!collectionAllowed(card)||!raw||typeof raw!=='object')return null;
-    var id=tmdbId(raw.id),ref=collectionRef(card);
+    var ref=knownRef||collectionRef(card),id=raw.id==null?ref:tmdbId(raw.id);
     if(!id||ref&&id!==ref)return null;
     var list=Array.isArray(raw.results)?raw.results:raw.parts;
     if(!Array.isArray(list))return null;
@@ -1611,6 +1612,7 @@
     var collHint=$('<div class="sv-collection-hint"></div>').appendTo(collection);
     var collRail=$('<div class="sv-collection-rail"></div>').appendTo(collection);
     var coll=collectionData(card,obj.svCollection),collReady=false,collExpanded=!liteMode(),collBuilt=false,collTried=!!obj.svCollection,collPending=false,collToken=0;
+    var collRef=collectionRef(card),collReveal=false,collMessage=obj.svCollection&&!coll?'У даних Lampa немає підтвердженої колекції':'';
     var selected=Number(obj.svSeason)||Number(get('season_'+card.id,0))||1,chosen='',wanted=Number(obj.svEpisode)||0;
     var groups={},info={},metaTasks={},series=isSeries(card);
     var pendingEpisode=0,pendingSeason=0;
@@ -1644,7 +1646,7 @@
       if(self.searchStop)self.searchStop('playback');
       if(self.busyStop)self.busyStop();
       self.clearExtras();
-      metaTasks={};collToken++;collPending=false;
+      metaTasks={};collToken++;if(collPending){collTried=false;collMessage='';}collPending=false;collReveal=false;
     };
     this.available=function(){return alive;};
     function fit(){
@@ -1764,28 +1766,69 @@
         bind(el,function(){openPart(part,el[0]);});
       });
     }
+    function collectionFeedback(message){
+      collMessage=message||'';
+      actions.find('.sv-collection-open').attr('title',collMessage||'Фільмова колекція');
+      if(collMessage)notify(collMessage);
+    }
+    function revealCollection(){
+      var el=collRail.find('.selector')[0]||collectionFirst();
+      if(!el||!alive||!running)return;
+      focus(el);
+      var box=root[0].getBoundingClientRect(),section=collection[0].getBoundingClientRect();
+      root[0].scrollTop=Math.max(0,root[0].scrollTop+section.top-box.top-8);
+    }
+    function openCollection(){
+      if(!alive||!running||!collReady||!collectionAllowed(card))return;
+      collExpanded=true;
+      if(coll){syncCollection();revealCollection();return;}
+      if(collPending){collReveal=true;notify('Завантажую метадані колекції…');return;}
+      if(collTried){collectionFeedback(collMessage||'Фільмова колекція недоступна');return;}
+      if(!collectionApi()){collectionFeedback('Ця версія Lampa не надає API метаданих TMDB');return;}
+      fetchCollection(true);
+    }
     function fetchCollection(explicit){
-      var api=collectionApi(),id=collectionRef(card);
-      if(!api||!id||collTried||collPending||!running||!collReady)return;
-      collTried=true;collPending=true;
+      var api=collectionApi(),id=collRef;
+      if(!api||collTried||collPending||!running||!collReady||(!id&&!explicit))return;
+      collTried=true;collPending=true;collReveal=!!explicit;collMessage='';
       var token=++collToken;
-      function finish(raw){
-        if(!alive||token!==collToken)return;
-        collPending=false;coll=collectionData(card,raw);
+      function valid(){return alive&&token===collToken&&collPending;}
+      function finish(raw,message){
+        if(!valid())return;
+        collPending=false;coll=collectionData(card,raw,collRef);
+        collMessage=coll?'':message||'TMDB не повернув підтвердженої колекції';
+        var show=collReveal;collReveal=false;
         if(!running||!collReady)return;
-        if(!coll&&explicit)notify('Фільмова колекція недоступна');
+        if(show&&coll)collExpanded=true;
         syncCollection();
-        if(explicit&&!coll&&running)focus(grid.find('.selector')[0]||tabs.find('.selector')[0]||actions.find('.selector')[0]);
-        else if(explicit&&coll&&collExpanded&&running)focus(collRail.find('.selector')[0]||collectionFirst());
+        if(show&&coll)revealCollection();
+        else if(show)collectionFeedback(collMessage);
       }
-      // Reuse Lampa's TMDB transport and settings, no additional service or key.
-      try{api.get('collection/'+id,{},finish,function(){finish(null);});}catch(ignore){finish(null);}
+      function load(ref){
+        if(!valid())return;
+        collRef=ref;
+        try{api.get('collection/'+ref,{},function(raw){finish(raw);},function(){finish(null,'Не вдалося отримати колекцію TMDB');});}
+        catch(ignore){finish(null,'Не вдалося отримати колекцію TMDB');}
+      }
+      // Metadata only: discover missing membership on explicit request using Lampa.
+      if(id)load(id);
+      else try{api.get('movie/'+tmdbId(card.id),{},function(movie){
+        if(!valid())return;
+        if(!movie||tmdbId(movie.id)!==tmdbId(card.id)||movie.adult||movie.softcore){finish(null,'Не вдалося підтвердити картку TMDB');return;}
+        var ref=collectionRef(movie);
+        if(!ref){finish(null,'Цей фільм не належить до колекції TMDB');return;}
+        load(ref);
+      },function(){finish(null,'Не вдалося отримати метадані TMDB');});}
+      catch(ignore){finish(null,'Не вдалося отримати метадані TMDB');}
+      syncCollection();
     }
     function syncCollection(){
       if(!collReady||!collectionAllowed(card)){
         collection.hide();return;
       }
-      var canFetch=!collTried&&!!collectionRef(card)&&!!collectionApi();
+      actions.find('.sv-collection-open span').text(collPending?'Колекція…':'Колекція'+(coll?' · '+coll.results.length:''));
+      actions.find('.sv-collection-open').attr('title',collMessage||'Фільмова колекція');
+      var canFetch=!collTried&&!!collRef&&!!collectionApi();
       if(!coll&&!canFetch&&!collPending){collection.hide();return;}
       if(!coll&&!liteMode()&&!collPending){collection.hide();fetchCollection(false);return;}
       if(!coll&&!liteMode()){collection.hide();return;}
@@ -1795,8 +1838,8 @@
         var toggle=collHead.find('.sv-collection-toggle');
         if(!toggle.length)toggle=pill(collHead,'',function(){
           collExpanded=!collExpanded;
-          if(collExpanded&&!coll)fetchCollection(true);
-          if(!collExpanded){collRail.empty();collBuilt=false;collHint.empty();}
+          if(collExpanded&&!coll)openCollection();
+          if(!collExpanded){collReveal=false;collRail.empty();collBuilt=false;collHint.empty();}
           syncCollection();
         },'sv-collection-toggle');
         toggle.text(collPending?'Завантаження…':collExpanded?'Згорнути':'Показати'+(coll?' · '+coll.results.length:'')).attr('aria-expanded',collExpanded?'true':'false');
@@ -1865,6 +1908,7 @@
         var v=$('<div class="sv-sound"></div>').html(glyph('voice')).appendTo(actions);
         $('<span></span>').text(channel.voice).appendTo(v);
       }
+      if(collectionAllowed(card))action('Колекція','stack','sv-collection-open',openCollection);
       action('Ще','more','sv-opts',function(){
         var opts=[],href=externalLink||(page&&page.href);
         if(self.retry)opts.push(entry('Оновити джерела','Повторити пошук',self.retry));
@@ -1874,6 +1918,7 @@
         if(choicesForTitle(card).site)opts.push(entry('Забути вибір для цієї картки','Джерело та озвучення',function(){
           choicesForTitle(card,'');chosen='';notify('Вибір для цієї картки видалено');restore();
         }));
+        if(collectionAllowed(card))opts.push(entry('Фільмова колекція',coll?coll.results.length+' част.':collMessage||'Перевірити метадані TMDB',function(){restore();openCollection();}));
         if(self.edit)opts.push(entry('Змінити запит','Пошук за іншою назвою',self.edit));
         if(href)opts.push(entry('Відкрити сайт',domain(href),function(){restore();openPage(href);}));
         menu('Ще',opts,restore);
@@ -3719,13 +3764,25 @@
       if(!e || (e.type!=='complite' && e.type!=='complete') || !e.data || !e.data.movie)return;
       syncHolidayMotion();
       var a=e.object && e.object.activity, root=a && a.render ? $(a.render()):$(document);
-      if(root.find('.view--svitlo-beta').length)return;
+      var existing=root.find('.view--svitlo-beta');
+      if(existing.length){
+        existing.each(function(){
+          var el=$(this),prev=el.data('sv-full');
+          var data=e.data;
+          if(prev&&prev.movie&&String(prev.movie.id)===String(data.movie.id)&&prev.collection&&!data.collection){
+            data=$.extend({},data,{collection:prev.collection});
+          }
+          el.data('sv-full',data);
+        });
+        return;
+      }
       var btn=$('<div class="full-start__button selector view--svitlo-beta">'+icon+'<span>Світло UA β</span></div>');
-      btn.on('hover:enter',function(ev,ctx){
+      btn.data('sv-full',e.data).on('hover:enter',function(ev,ctx){
         ctx=ctx||{};
+        var full=btn.data('sv-full')||e.data;
         if(supportsScreen && isOn('tiles',true)){
-          Lampa.Activity.push({title:'Світло UA β · '+version,component:'svitlo_beta_play',movie:e.data.movie,svCollection:e.data.collection||null,url:'',page:1,svSeason:ctx.season,svEpisode:ctx.episode});
-        }else launch(e.data.movie,ctx);
+          Lampa.Activity.push({title:'Світло UA β · '+version,component:'svitlo_beta_play',movie:full.movie,svCollection:full.collection||null,url:'',page:1,svSeason:ctx.season,svEpisode:ctx.episode});
+        }else launch(full.movie,ctx);
       });
       var target=root.find('.view--torrent').first();
       if(target.length)target.before(btn);

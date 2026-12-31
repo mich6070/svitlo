@@ -58,6 +58,7 @@ function newApp(mode,scenario,serve,movie,options={}){
   w.eval(beta);
   events[0]({type:'complite',object:{activity:{render:()=>$('main')}},data:{movie:card,collection:options.collection}});
   return {$,w,card,prefs,settings,enter,pick,pending,calls,played,notified,pushes,open:()=>enter('.view--svitlo-beta'),
+    refresh:data=>events[0]({type:'complite',object:{activity:{render:()=>$('main')}},data}),
     move:dir=>controllers.content[dir](),back:()=>controllers.content.back(),get screen(){return screen;},get focus(){return focus;},get menu(){return menu;},
     get playlist(){return playlist;},close:()=>{if(screen?.available())screen.destroy();stack.forEach(s=>{if(s.available())s.destroy();});w.close();}};
 }

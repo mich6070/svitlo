@@ -22,7 +22,7 @@ function fixture(mode,kind='provided',override={},raw=collection){
   if(kind==='disabled')prefs.svitlo_beta_collections=false;
   if(kind==='lite'||kind==='lazy')prefs.svitlo_beta_lite_mode=true;
   if(kind==='parental')w.Lampa.ParentalControl={enabled:()=>true};
-  if(['provided','lite','fallback','lazy','failure','late','mismatch','filtered','blocked'].includes(kind)){
+  if(['provided','lite','fallback','lazy','failure','late','mismatch','filtered','blocked','discover','discoverNone','discoverFail','discoverWrong','discoverLate','pending','missingId','refresh'].includes(kind)){
     w.Lampa.Api={sources:{tmdb:{get:(path,params,ok,fail)=>received.push({path,ok,fail})}}};
   }
   w.Lampa.Timeline.view=hash=>({hash,percent:hash.includes('553132')?36:hash.includes('553133')?96:0});
@@ -110,6 +110,66 @@ function problem(mode){
     app.move('down');assert.equal(app.focus.getAttribute('data-movie'),'553131');
   }finally{app.close();}
 }
+function discover(mode,kind){
+  const {app,received}=fixture(mode,kind,{belongs_to_collection:undefined});
+  try{
+    Object.defineProperty(app.w,'innerWidth',{value:390,configurable:true});
+    Object.defineProperty(app.w,'innerHeight',{value:844,configurable:true});
+    app.open();
+    const button=app.$('.sv-collection-open');
+    assert.equal(button.length,1);assert.equal(button.text(),'Колекція');
+    assert.equal(received.length,0);
+    const before=app.calls.length;
+    app.enter('.sv-collection-open');
+    assert.equal(received.length,1);assert.equal(received[0].path,'movie/553133');
+    app.enter('.sv-collection-open');assert.equal(received.length,1);
+    if(kind==='discoverLate'){
+      app.back();received[0].ok(card);assert.equal(received.length,1);return;
+    }
+    if(kind==='discoverNone'){
+      received[0].ok({...card,belongs_to_collection:null});
+      assert.match(app.notified.at(-1),/не належить до колекції/);
+    }else if(kind==='discoverFail'){
+      received[0].fail();assert.match(app.notified.at(-1),/Не вдалося отримати метадані/);
+    }else if(kind==='discoverWrong'){
+      received[0].ok({...card,id:999999});assert.match(app.notified.at(-1),/Не вдалося підтвердити/);
+    }else{
+      received[0].ok(card);assert.equal(received.length,2);assert.equal(received[1].path,'collection/86701');
+      received[1].ok(kind==='missingId'?{...collection,id:undefined}:collection);
+      checkRail(app);assert.equal(button.text(),'Колекція · 4');
+      assert.equal(app.focus.getAttribute('data-movie'),'553131');
+    }
+    assert.equal(app.calls.length,before);
+    assert.equal(app.played.length,0);
+  }finally{app.close();}
+}
+function direct(mode,kind){
+  const {app,received}=fixture(mode,kind);
+  try{
+    app.open();
+    if(kind==='pending'){
+      assert.equal(received.length,1);app.enter('.sv-collection-open');assert.equal(received.length,1);
+      received[0].ok(collection);
+    }else app.enter('.sv-collection-open');
+    checkRail(app);assert.equal(app.focus.getAttribute('data-movie'),'553131');
+  }finally{app.close();}
+}
+function refresh(mode){
+  const {app,received}=fixture(mode,'refresh',{belongs_to_collection:undefined});
+  try{
+    app.refresh({movie:card,collection});app.refresh({movie:card});
+    assert.equal(app.$('.view--svitlo-beta').length,1);
+    app.open();assert.equal(received.length,0);checkRail(app);
+  }finally{app.close();}
+}
+function buttonUnavailable(mode,kind,override,raw){
+  const {app,received}=fixture(mode,kind,override,raw);
+  try{
+    app.open();
+    if(['disabled','parental','blocked','series'].includes(kind)){assert.equal(app.$('.sv-collection-open').length,0);return;}
+    app.enter('.sv-collection-open');assert.equal(received.length,0);assert(app.notified.at(-1));
+  }finally{app.close();}
+}
 function run(mode,name,fn){try{fn();console.log('PASS collection',mode,name);}catch(e){console.error('FAIL collection',mode,name,e);process.exitCode=1;}}
 for(const mode of ['web','android']){
   run(mode,'provided navigate and return',()=>normal(mode));
@@ -125,4 +185,11 @@ for(const mode of ['web','android']){
   run(mode,'series untouched',()=>hidden(mode,'series'));
   run(mode,'no collection or api',()=>hidden(mode,'none',{belongs_to_collection:undefined}));
   run(mode,'available when player fails',()=>problem(mode));
+  for(const kind of ['discover','discoverNone','discoverFail','discoverWrong','discoverLate','missingId'])run(mode,kind,()=>discover(mode,kind));
+  for(const kind of ['provided','pending'])run(mode,'visible button '+kind,()=>direct(mode,kind));
+  run(mode,'full card refresh',()=>refresh(mode));
+  for(const kind of ['disabled','parental','series'])run(mode,'button forbidden '+kind,()=>buttonUnavailable(mode,kind));
+  run(mode,'button forbidden adult',()=>buttonUnavailable(mode,'blocked',{adult:true}));
+  run(mode,'no api explained',()=>buttonUnavailable(mode,'none',{belongs_to_collection:undefined}));
+  run(mode,'filtered data not refetched',()=>buttonUnavailable(mode,'filtered',{}, {...collection,results:[]}));
 }
