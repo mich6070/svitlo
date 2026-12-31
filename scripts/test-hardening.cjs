@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={norm:norm,voiceKey:voiceKey,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -361,5 +361,114 @@ check('catalogue cache remains bounded by entry count, estimated units and TTL',
     assert.equal(a.cachedRows('large1'),null);assert(a.cachedRows('large2'));
     assert(a.cacheSlots().reduce((sum,s)=>sum+s.units,0)<=192000);
     assert(a.cacheSlots().length<=16);
+  }finally{f.close();}
+});
+
+check('numeric titles and paths are not release dates',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites[0],base='https://'+site.domain+'/';
+    function row(label,path,info,attr=''){
+      return a.parseResults(site,base,'<a class="short-img" href="/'+path+'.html" '+attr+'>'+label+'</a><b>'+info+'</b>')[0];
+    }
+    for(const [label,path,y] of [['1917','42-1917','2019'],['Blade Runner 2049','43-blade-runner-2049','2017'],['Назва','44-example-2049','2023']]){
+      const card={title:label,release_date:y};
+      const unknown=row(label,path,'');
+      assert.equal(unknown.year,'');assert(unknown.ambiguousYear);
+      assert(a.rank(unknown,label,card)<75);
+      const known=row(label,path,y);
+      assert.equal(known.year,y);assert.equal(a.rank(known,label,card),125);
+      const wrong=row(label,path,'1999');
+      assert.equal(wrong.year,'1999');assert(a.rank(wrong,label,card)<75);
+    }
+    assert.equal(row('1917','1-1917','1917 · 2019').year,'2019');
+    assert.equal(row('Test','1-test','2018 · 2019').year,'');
+    assert.equal(row('Test','1-test','1920×800').year,'');
+    assert.equal(row('2017','1-2017','','data-year="2017"').year,'2017');
+    assert.equal(row('1','1-test','2019').year,'2019');
+    assert.equal(a.pageYear('','1917 (2019)','1917',''),'2019');
+    assert.equal(a.pageYear('','Blade Runner 2049 (2017)','Blade Runner 2049',''),'2017');
+    assert.equal(a.pageYear('','1917','1917',''),'');
+    assert.equal(a.pageYear('2018 · 2019','Test (2017)','Test',''),'');
+  }finally{f.close();}
+});
+check('Unicode title identity and accent hints stay separate',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    const card={title:'Amélie',release_date:'2001'};
+    const row={label:'Amelie',alt:'',year:'2001',site:a.sites[0],href:'https://uaserials.my/1-fixture.html'};
+    assert.equal(a.norm('Amélie'),a.norm('Ame\u0301lie'));
+    assert.notEqual(a.norm('Amélie'),a.norm('Amelie'));
+    assert.equal(a.voiceKey('Le Doyén'),String([...('le doy n')].reduce((sum,c)=>(sum*31+c.charCodeAt(0))|0,0)));
+    assert.equal(a.rank(row,'Amélie',card),70);
+    assert.equal(a.rank({...row,label:'Amélie'},'Amélie',card),125);
+    assert.equal(a.norm('東京'),'東京');assert.equal(a.norm('서울'),'서울');
+    assert.notEqual(a.norm('東京'),a.norm('大阪'));
+    assert(a.rank({...row,label:'大阪'},'東京',{title:'東京',release_date:'2001'})<75);
+    // Legacy JS engine without ES2018 Unicode property escapes.
+    const oldRegExp=f.w.RegExp;
+    f.w.RegExp=function(pattern,flags){if(flags==='gu')throw Error('unsupported');return new oldRegExp(pattern,flags);};
+    f.w.eval(expose(beta));
+    assert.equal(f.w.audit.norm('東京'),'東京');
+    assert.notEqual(f.w.audit.norm('Amélie'),f.w.audit.norm('Amelie'));
+    f.w.RegExp=oldRegExp;
+  }finally{f.close();}
+});
+check('quality metadata preserves actual heights',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    for(const [label,height] of [['1920×800',800],['3840x1600',1600],['1280×534',534],['800p',800],['1920×800 Full HD',800],['4K',2160],['720p',720],['FULL HD',1080],['9999p',0],['unknown',0]]){
+      assert.equal(a.resolution(label),height,label);
+    }
+    assert.equal(a.topFormat({'800p':'fixture'}),'800p');
+  }finally{f.close();}
+});
+check('pending preparation timeout and access denial do not repeat requests',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    for(const error of ['Тайм-аут','HTTP 403','HTTP 429','HTTP 451','HTTP 503']){
+      const x={web:'https://example.org/episode'},slot={href:x.web,until:Date.now()+10000};
+      const view={upcoming:slot};let result,cleanup,calls=0;
+      a.resolveEpisode(view,x,()=>calls++,cb=>cleanup=cb,err=>result=err);
+      assert.equal(typeof slot.waiter,'function');
+      slot.waiter('',error);
+      assert.equal(calls,0);
+      assert.equal(result,error==='Тайм-аут'?'Тайм-аут підготовки · повернися до серій і повтори запуск':error);
+      cleanup();assert.equal(view.upcoming,null);assert.equal(slot.waiter,null);
+    }
+  }finally{f.close();}
+});
+check('collection progress reads existing edition hashes without sharing resume time',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,viewed={};
+    let next=0,hashes={},writes=0;
+    f.Lampa.Utils={hash:key=>hashes[key]||(hashes[key]=String(++next))};
+    f.Lampa.Timeline={view:hash=>{
+      const data=viewed[hash]||{percent:0,time:0};
+      return {...data,hash,handler:(percent,time)=>{writes++;viewed[hash]={percent,time};}};
+    }};
+    const c={id:123,title:'Fixture',source:'tmdb',release_date:'2020-01-01'};
+    const first=a.timelineFor(c,0,0,'Version A',true);
+    assert.equal(a.movieHistory().length,0);
+    first.handler(36,180);
+    assert.equal(a.collectionTimeline(c,a.movieHistory()),36);
+    first.handler(91,500);
+    assert.equal(writes,2);assert.equal(a.collectionTimeline(c,a.movieHistory()),91);
+    const other=a.timelineFor(c,0,0,'Version B',true);
+    assert.notEqual(first.hash,other.hash);assert.equal(other.percent,0);assert.equal(other.time,0);
+    other.handler(12,40);
+    assert.equal(a.collectionTimeline(c,a.movieHistory()),91);
+    assert.equal(a.collectionTimeline({...c,id:124},a.movieHistory()),0);
+    assert.equal(a.collectionTimeline({...c,release_date:'2021-01-01'},a.movieHistory()),0);
+    // Another profile has no Timeline values even when the hash list exists.
+    Object.keys(viewed).forEach(k=>delete viewed[k]);
+    assert.equal(a.collectionTimeline(c,a.movieHistory()),0);
+    assert(!f.prefs.svitlo_beta_film_timeline_keys.includes('Version'));
+    f.prefs.svitlo_beta_film_timeline_keys='malformed';
+    assert.equal(a.movieHistory().length,0);
   }finally{f.close();}
 });

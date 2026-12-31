@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.26 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.27 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.26';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.27';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -98,9 +98,60 @@
     }
   }
   function clean(s) {return String(s||'').replace(/<[^>]*>/g,' ').replace(/[<>\x00-\x1f\x7f{}]/g,' ').replace(/\s+/g,' ').trim().slice(0,180);}
-  function norm(s) {return clean(s).toLowerCase().replace(/[’‘'ʼ]/g,'').replace(/[^a-zа-яёіїєґ0-9]+/gi,' ').trim();}
+  // Keep saved voice identifiers and non-title flags compatible with beta.26.
+  function legacyNorm(s){return clean(s).toLowerCase().replace(/[’‘'ʼ]/g,'').replace(/[^a-zа-яёіїєґ0-9]+/gi,' ').trim();}
+  // Preserve letters and marks in original titles. Old WebViews that do not
+  // support Unicode properties retain non-ASCII characters conservatively.
+  var titleSeparators;
+  try{titleSeparators=new RegExp('[^\\p{L}\\p{M}\\p{N}]+','gu');}
+  catch(ignore){titleSeparators=/[\s\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e\u2000-\u206f\u3000-\u303f]+/g;}
+  function norm(s) {
+    var v=clean(s);
+    if(typeof v.normalize==='function')v=v.normalize('NFC');
+    return v.toLowerCase().replace(/[’‘'ʼ]/g,'').replace(titleSeparators,' ').trim();
+  }
+  // Accent-insensitive hints only: never use these keys as identity proof.
+  function accentHint(s){
+    var v=norm(s);
+    return typeof v.normalize==='function'?v.replace(/[a-z\u00c0-\u024f]+/g,function(t){
+      return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    }):v;
+  }
   function find(re,s) {var m=re.exec(s||'');return m ? m[1] : '';}
   function year(s) {return find(/(?:^|\D)((?:19|20)\d{2})(?!\d)/,s);}
+  // A number embedded in a title or URL is not release metadata. Reject
+  // ambiguous fields rather than picking the first of several possible years.
+  function metadataYear(value){
+    var text=String(value||'').replace(/\b\d{3,5}\s*[x×]\s*\d{3,4}\b/gi,' '),
+      re=/(?:^|[^0-9])((?:19|20)\d{2})(?![0-9a-z])/gi,m,found='';
+    while((m=re.exec(text))){
+      if(found&&found!==m[1])return '';
+      found=m[1];
+    }
+    return found;
+  }
+  function withoutTitles(value,labels){
+    var text=String(value||'');
+    labels.filter(Boolean).sort(function(a,b){return b.length-a.length;}).forEach(function(label){
+      var at=0,pos;
+      while((pos=text.indexOf(label,at))!==-1){
+        var end=pos+label.length;
+        // Do not remove a numeric title from inside a separate release year.
+        if((/^\d/.test(label)&&/\d/.test(text.charAt(pos-1)))||
+           (/\d$/.test(label)&&/\d/.test(text.charAt(end)))){at=end;continue;}
+        text=text.slice(0,pos)+' '+text.slice(end);at=pos+1;
+      }
+    });
+    return text;
+  }
+  function bracketYear(label){return find(/\s*[(\[]((?:19|20)\d{2})[)\]]\s*$/,label);}
+  function pageYear(explicit,title,heading,original){
+    if(explicit)return metadataYear(explicit);
+    // Page headings are removed before reading the remaining year. Do not
+    // derive a release date from the title alone when the heading is absent.
+    if(heading&&title.indexOf(heading)!==-1)return metadataYear(withoutTitles(title,[heading,original]));
+    return bracketYear(title);
+  }
   // Reject obvious local/reserved names and invalid DNS labels. This is a
   // lexical guard, not a DNS/IP/redirect security policy.
   function publicHost(d){
@@ -156,8 +207,12 @@
     return base+'index.php?do=search&subaction=search&story='+q;
   }
   function resolution(text){
-    if(/(?:^|\W)(?:4k|uhd|2160p?)(?:\W|$)/i.test(text))return 2160;
-    var height=Number(find(/(?:^|\D)(1440|1080|720|576|480|360)p?(?![0-9a-z])/i,text));
+    var size=/\b(\d{3,5})\s*[x×]\s*(\d{3,4})(?!\d)/i.exec(text);
+    if(size&&+size[2]>=144&&+size[2]<=4320)return +size[2];
+    var exact=Number(find(/(?:^|\D)(\d{3,4})p(?![0-9a-z])/i,text));
+    if(exact>=144&&exact<=4320)return exact;
+    if(/(?:^|\W)(?:4k|uhd|2160)(?:\W|$)/i.test(text))return 2160;
+    var height=Number(find(/(?:^|\D)(1440|1080|720|576|480|360)(?![0-9a-z])/i,text));
     return height||(/(?:^|\W)(?:full\s*hd|fhd)(?:\W|$)/i.test(text)?1080:0);
   }
   // Keep explicit catalogue facts separate from metadata confirmed by a player.
@@ -183,9 +238,9 @@
     row.audio=uaAudio(attr('data-audio')+' '+quality);
     // Only explicit, card-local availability markers. Do not infer from a
     // release year, a title containing “трейлер”, or an adjacent recommendation.
-    var flag=norm(attr('data-availability'));
+    var flag=legacyNorm(attr('data-availability'));
     var marker=el&&el.querySelector('.th-soon,[data-availability="announcement"],[data-availability="trailer"]');
-    if(marker)flag=norm(marker.getAttribute('data-availability')||txt(marker));
+    if(marker)flag=legacyNorm(marker.getAttribute('data-availability')||txt(marker));
     row.announcement=/^(?:анонс|announcement|trailer|трейлер|скоро|coming soon)$/.test(flag);
     return row;
   }
@@ -198,7 +253,8 @@
       if(!label)return;
       seen[path]=true;
       var meta=txt(a).replace(label,''),kind=/серіал|series|tv show/i.test(meta)?'series':/фільм|movie/i.test(meta)?'movie':'';
-      list.push(catalogueFacts({site:site,ids:catalogIds(a),label:label,alt:'',kind:kind,href:base+path.slice(1),year:year(meta),season:''},meta,a));
+      var yr=metadataYear(meta);
+      list.push(catalogueFacts({site:site,ids:catalogIds(a),label:label,alt:'',kind:kind,href:base+path.slice(1),year:yr,ambiguousYear:!yr&&!!year(meta),season:''},meta,a));
     });
     return list;
   }
@@ -319,12 +375,17 @@
         if(facts.length<8)facts.push(txt(node).slice(0,80));
       });
       if(s.id==='en'&&par&&par.querySelector)facts.push(txt(par,'.label_quel-hd,.label_quel'));
-      var yr=year(info)||year(label)||year(href.replace(/^.*?\/\d+-/,''));
-      var sn=find(/(?:sezon|season)[- ]?(\d{1,3})(?!\d)/i,href);
       var alt=par && par.querySelector ? txt(par,'.th-title-oname,.short_subtitle') : '';
       if(s.id==='uf'&&a.classList.contains('vi-img')&&img)alt=clean(img.getAttribute('alt'));
+      var explicit=a.getAttribute('data-year')||txt(a,'[itemprop="datePublished"],.item__year,.th-year,.year');
+      var dateInfo=explicit||withoutTitles(info,[label,alt]),yr=metadataYear(dateInfo);
+      if(!yr&&!explicit&&!year(dateInfo))yr=bracketYear(label);
+      // A formerly inferred year must not turn into an automatic match
+      // merely because we now correctly report that year as unknown.
+      var ambiguousYear=!yr&&!!(year(info)||year(label)||year(alt)||year(href.replace(/^.*?\/\d+-/,'')));
+      var sn=find(/(?:sezon|season)[- ]?(\d{1,3})(?!\d)/i,href);
       seen[href]=true;
-      out.push(catalogueFacts({site:s,ids:catalogIds(a),href:href,label:label,year:yr,season:sn,alt:alt},info+' '+facts.join(' '),a));
+      out.push(catalogueFacts({site:s,ids:catalogIds(a),href:href,label:label,year:yr,ambiguousYear:ambiguousYear,season:sn,alt:alt},info+' '+facts.join(' '),a));
     }
     function scan(selector){
       var links=block.querySelectorAll(selector);
@@ -398,7 +459,7 @@
   function titleMeta(card){
     var labels=titleSet(card),keys=[],normalized=labels.map(norm).filter(Boolean);
     labels.forEach(function(label){keys=keys.concat(titleKeys(label));});
-    return {labels:labels,keys:keys,normalized:normalized};
+    return {labels:labels,keys:keys,normalized:normalized,hints:normalized.map(accentHint)};
   }
   function named(r,card,meta){
     var keys=(meta||titleMeta(card)).keys;
@@ -488,7 +549,7 @@
     if(!canonical||!sameCanonical(canonical.getAttribute('href'),row.href,row.site))return false;
     var title=txt(root,'title'),heading=txt(root,us?'h1 [itemprop="name"]':'h1');
     var original=txt(root,us?'.short-header .oname':'.foriginal');
-    var y=year(txt(root,us?'.short-list a[href*="/year/"]':'.fsubtitle'))||year(title);
+    var y=pageYear(txt(root,us?'.short-list a[href*="/year/"]':'.fsubtitle'),title,heading,original);
     if(!heading||!y||y!==year(card.release_date||card.year)||conflict(row,card))return false;
     if(/серіал|(?:\d+)\s*сезон/i.test(title)||matchTitle(heading.replace(/\s+дивит(?:ись|ися)\s+онлайн.*$/i,''))!==matchTitle(row.label))return false;
     var ref=root.querySelector('.short-header a[data-text="imdb"],a.fimdb[href]'),imdb=ref&&find(/^https:\/\/(?:www\.)?imdb\.com\/title\/(tt\d{5,12})\/?$/i,ref.getAttribute('href'));
@@ -516,7 +577,7 @@
   function trusted(r,card,meta){
     if(r.indexed)return true;
     if(conflict(r,card))return false;
-    return idMatch(r,card)>0||named(r,card,meta);
+    return idMatch(r,card)>0||(!r.ambiguousYear&&named(r,card,meta));
   }
   // Some catalogues discard every word shorter than three characters.
   // These are public title references, never episode or playback addresses.
@@ -611,11 +672,13 @@
   function rank(r,q,card,meta) {
     meta=meta||titleMeta(card);
     var query=norm(q),names=query?[query].concat(meta.normalized):meta.normalized;
+    var hints=(query?[accentHint(query)]:[]).concat(meta.hints||meta.normalized.map(accentHint));
     var score=0, cy=year(card.release_date||card.first_air_date||card.year);
     (r.label+' / '+r.alt).split(/\s+\/\s+|•/).forEach(function(part) {
-      var key=norm(part);
-      names.forEach(function(n) {
+      var key=norm(part),hint=accentHint(key);
+      names.forEach(function(n,i) {
         if(key===n) score=Math.max(score,100);
+        else if(hint===hints[i]&&key&&n)score=Math.max(score,70);
         else if(key.indexOf(n+' ')===0) score=Math.max(score,65);
         // Match complete normalized words only; e.g. Ліс must not match Лісник.
         else if((' '+key+' ').indexOf(' '+n+' ')!==-1) score=Math.max(score,45);
@@ -1200,7 +1263,7 @@
     if(r.site.id!=='uf'||host(r.site)!==r.site.domain||isSeries(card)||
        !/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(r.href))return null;
     var el=doc(body),canonical=el.querySelector('link[rel="canonical"]');
-    var label=txt(el,'h1#ftitle'),alt=txt(el,'.eng-rus'),y=year(txt(el,'title'));
+    var label=txt(el,'h1#ftitle'),alt=txt(el,'.eng-rus'),y=pageYear('',txt(el,'title'),label,alt);
     if(!canonical||!sameCanonical(canonical.getAttribute('href'),r.href,r.site)||
        !label||!y||y!==year(card.release_date||card.year)||!named({label:label,alt:alt},card))return null;
     return el;
@@ -1403,8 +1466,14 @@
     var slot=view.upcoming;
     if(slot&&slot.href===x.web&&slot.until>Date.now()&&isOn('prepare',true)&&isOn('uf',true)){
       if(slot.embed){dropNext(view);return read(slot.embed);}
-      slot.waiter=read;
-      cleanup(function(){if(view.upcoming===slot)dropNext(view);});
+      var waiter=function(src,err){
+        // A timeout in optional preparation is not proof that a video is absent.
+        // No silent retry, no retry on access restrictions or rate limits.
+        if(err==='Тайм-аут')return result('Тайм-аут підготовки · повернися до серій і повтори запуск');
+        read(src,err);
+      };
+      slot.waiter=waiter;
+      cleanup(function(){if(view.upcoming===slot&&slot.waiter===waiter)dropNext(view);});
       return;
     }
     dropNext(view);
@@ -1429,7 +1498,7 @@
         else if(n.url){
           var text=path.join(' · ');
           // Compare normalized names, never the position in a list of voices.
-          var key=norm(path.map(function(part){
+          var key=legacyNorm(path.map(function(part){
             return part.replace(/\bs\d+e\d+\b|(?:сезон|season|серія|серiя|серия|епізод|episode|\bep\.?)\s*[№#]?\s*\d+|\d+\s*(?:сезон|season|серія|серiя|серия|епізод|episode)|^\d+$|^Відтворити$/gi,' ');
           }).join(' '));
           items.push({n:n,voice:text,key:key});
@@ -1543,7 +1612,8 @@
       opts.push(entry('Інші джерела','Повернутися до вибору джерела',view.choose));
       if(webPlayerAllowed())opts.push(entry('Відкрити сторінку серії','UAFlix · окремо в браузері',function(){restore();openPage(x.web);}));
       opts.push(entry('Назад до серій','',restore));
-      var message=reason==='HTTP 403'?'UAFlix · серія '+x.num+' · доступ обмежено (HTTP 403)':
+      var message=/^Тайм-аут підготовки/.test(reason)?reason:
+        reason==='HTTP 403'?'UAFlix · серія '+x.num+' · доступ обмежено (HTTP 403)':
         reason==='HTTP 404'?'UAFlix · серія '+x.num+' · сторінку не знайдено (HTTP 404)':'Немає прямого потоку · '+reason;
       menu(message,opts,restore);
     }
@@ -1596,7 +1666,7 @@
   }
   function voiceKey(label){
     // A local identifier for matching labels, independent of array order.
-    var text=norm(label),sum=0;
+    var text=legacyNorm(label),sum=0;
     for(var i=0;i<text.length;i++)sum=(sum*31+text.charCodeAt(i))|0;
     return text?String(sum):'';
   }
@@ -1623,10 +1693,64 @@
       find(/\bs\d{1,3}e(\d{1,4})\b/i,value) || find(/^(\d{1,4})(?!\d|p)/i,value) ||
       find(/(\d{1,4})\s*(?:серія|серiя|серия|епізод|episode)/i,value));
   }
-  function timelineFor(card,season,ep,label){
+  // Keep per-edition resume positions unchanged. For collection summaries
+  // remember only hashes of actual movie timeline updates, not video URLs,
+  // titles, timecodes or percentages. Timeline itself remains profile-scoped.
+  function movieHistoryKey(card){
+    var id=tmdbId(card.id),y=year(card.release_date||card.year);
+    return !isSeries(card)&&id&&y&&(!card.source||/^(tmdb|cub)$/.test(card.source))?id+'_'+y:'';
+  }
+  function movieHistory(){
+    var rows=get('film_timeline_keys','[]'),out=[],seen={};
+    if(typeof rows==='string')try{rows=JSON.parse(rows);}catch(ignore){return out;}
+    if(!Array.isArray(rows))return out;
+    rows.slice(0,80).forEach(function(row){
+      if(!row||!/^([1-9]\d{0,10})_(?:19|20)\d{2}$/.test(row.key)||seen[row.key]||!Array.isArray(row.hashes))return;
+      var hashes=[];
+      row.hashes.slice(0,6).forEach(function(h){
+        if(typeof h==='string'&&/^[1-9]\d{0,9}$/.test(h)&&hashes.indexOf(h)===-1)hashes.push(h);
+      });
+      if(hashes.length){seen[row.key]=true;out.push({key:row.key,hashes:hashes});}
+    });
+    return out;
+  }
+  function rememberMovieTimeline(key,hash){
+    hash=String(hash);
+    if(!key||!/^[1-9]\d{0,9}$/.test(hash))return;
+    var list=movieHistory(),hashes=[hash];
+    list=list.filter(function(row){
+      if(row.key!==key)return true;
+      hashes=hashes.concat(row.hashes.filter(function(h){return h!==hash;}));return false;
+    });
+    list.unshift({key:key,hashes:hashes.slice(0,6)});
+    put('film_timeline_keys',JSON.stringify(list.slice(0,80)));
+  }
+  function timelineFor(card,season,ep,label,track){
     var id=[prefix,card.id||clean(card.title||card.name||card.original_title||card.original_name),card.first_air_date||card.release_date||'',season||0,ep||label||''].join('_');
     var meta=Lampa.Timeline.link?Lampa.Timeline.link(card,season||undefined,ep):null;
-    return Lampa.Timeline.view(Lampa.Utils.hash(id),meta);
+    var hash=Lampa.Utils.hash(id),record=Lampa.Timeline.view(hash,meta),key=track&&movieHistoryKey(card);
+    if(key&&record&&typeof record.handler==='function'){
+      var handler=record.handler,registered=false;
+      record.handler=function(percent){
+        var result=handler.apply(this,arguments);
+        if(!registered&&Number(percent)>0)try{rememberMovieTimeline(key,hash);registered=true;}catch(ignore){}
+        return result;
+      };
+    }
+    return record;
+  }
+  function collectionTimeline(card,history){
+    var record=timelineFor(card,0,0,'')||{},percent=Number(record.percent)||0;
+    var key=movieHistoryKey(card),row=key&&history.filter(function(r){return r.key===key;})[0];
+    if(row)row.hashes.forEach(function(h){
+      if(String(record.hash)===h)return;
+      // Do not use a linked fallback for individual hashes. Read only the
+      // existing position in the active Timeline profile.
+      try{var value=Lampa.Timeline.view(h);
+        percent=Math.max(percent,Number(value&&value.percent)||0);
+      }catch(ignore){}
+    });
+    return Math.max(0,Math.min(100,percent));
   }
   // Collections are catalogue metadata only. Prefer the already filtered results
   // from Lampa's full-card event; never guess a collection by title or fetch its videos.
@@ -1800,13 +1924,13 @@
     }
     function collectionProgress(){
       if(!collBuilt||!coll||!Lampa.Timeline||!Lampa.Timeline.view||!Lampa.Utils||!Lampa.Utils.hash)return;
-      var earlierUnknown=false,current=false,currentDone=false,nextPart=null;
+      var earlierUnknown=false,current=false,currentDone=false,nextPart=null,history=[];
+      try{history=movieHistory();}catch(ignore){}
       collRail.children().each(function(i){
         var part=coll.results[i],tile=$(this),percent=0,known=false;
         if(!part)return;
         try{
-          var t=timelineFor(part,0,0,'')||{};
-          percent=Math.max(0,Math.min(100,Number(t.percent)||0));known=true;
+          percent=collectionTimeline(part,history);known=true;
         }catch(ignore){}
         tile.find('.sv-progress,.sv-done').remove();
         if(percent>=90)$('<div class="sv-done" title="Переглянуто"></div>').html(glyph('check')).appendTo(tile.find('.sv-cut'));
@@ -2430,7 +2554,7 @@
   }
   function cachedRows(key,value,ttl){
     var now=Date.now(),cap=liteMode()?16:40,budget=cap===16?192000:480000,copy=function(r){
-      return {site:r.site,ids:r.ids?{imdb:r.ids.imdb,tmdb:r.ids.tmdb}:r.ids,label:r.label,alt:r.alt,kind:r.kind,href:r.href,year:r.year,season:r.season,range:r.range,total:r.total,height:r.height,audio:r.audio,bad:r.bad,announcement:!!r.announcement};
+      return {site:r.site,ids:r.ids?{imdb:r.ids.imdb,tmdb:r.ids.tmdb}:r.ids,label:r.label,alt:r.alt,kind:r.kind,href:r.href,year:r.year,ambiguousYear:!!r.ambiguousYear,season:r.season,range:r.range,total:r.total,height:r.height,audio:r.audio,bad:r.bad,announcement:!!r.announcement};
     };
     // Budget is an estimate in UTF-16 units, not bytes or a JS heap limit.
     function scalarUnits(v){
@@ -2614,7 +2738,7 @@
     }
     function describe(body){
       var root=doc(body),head=txt(root,'h1 [itemprop="name"]')||txt(root,'h1'),title=txt(root,'title');
-      var yr=year(txt(root,'[itemprop="datePublished"],.sd-line a[href*="/year/"]'))||year(title);
+      var yr=pageYear(txt(root,'[itemprop="datePublished"],.sd-line a[href*="/year/"]'),title,head,'');
       var kind=/^серіал/i.test(title)?'series':/^фільм/i.test(title)?'movie':'';
       return {label:head||title,year:yr,kind:kind};
     }
@@ -2702,6 +2826,7 @@
       var issue=conflict(r,card);
       if(issue==='Інший рік')return 'Інший рік ('+r.year+' ≠ '+cardYear+')';
       if(issue)return issue;
+      if(r.ambiguousYear&&idMatch(r,card)!==1)return 'Рік невідомий · цифри в назві або метаданих';
       if(r.score<75)return 'Інша назва / немає підтвердженого збігу';
       if(!isSeries(card)&&cardYear&&r.year!==cardYear&&idMatch(r,card)!==1)
         return r.year?'Інший рік ('+r.year+' ≠ '+cardYear+')':'Рік невідомий';
@@ -3752,7 +3877,7 @@
             fallbackFor(item,x,qualities,x===n&&separateAudio);
             if(ep){item.season=season||1;item.episode=ep;}
             if(Lampa.Timeline && Lampa.Timeline.view && Lampa.Utils && Lampa.Utils.hash){
-              try{item.timeline=timelineFor(card,item.season,ep,label);}catch(ignore){}
+              try{item.timeline=timelineFor(card,item.season,ep,label,true);}catch(ignore){}
             }
             return item;
           }
