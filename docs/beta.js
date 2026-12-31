@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.18 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.19 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.18';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.19';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1024,6 +1024,24 @@
     ".sv-screen.sv27 .sv-meta{margin-top:.19em;font-size:.86em;color:#a7b4c6}",
     ".sv-screen.sv27 .sv-progress{position:absolute;height:.23em;bottom:0;left:0;width:100%;background:rgba(255,255,255,.35)}",
     ".sv-screen.sv27 .sv-read{height:100%;background:#ffd054}",
+    ".sv-screen.sv27 .sv-collection{position:relative;margin:1.1em 0 0;padding-top:1.05em;border-top:1px solid rgba(178,193,219,.19)}",
+    ".sv-screen.sv27 .sv-collection-head{display:flex;align-items:center;justify-content:space-between;gap:.65em;margin-bottom:.72em}",
+    ".sv-screen.sv27 .sv-collection-title{font-size:1.23em;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis}",
+    ".sv-screen.sv27 .sv-collection-toggle{flex-shrink:0;margin:0;max-width:50%;font-size:.88em}",
+    ".sv-screen.sv27 .sv-collection-hint{font-size:.87em;color:#a7b4c6;margin:0 0 .4em}",
+    ".sv-screen.sv27 .sv-collection-hint:empty{display:none}",
+    ".sv-screen.sv27 .sv-collection-rail{display:flex;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:.25em .2em .55em;touch-action:pan-x}",
+    ".sv-screen.sv27 .sv-collection-rail::-webkit-scrollbar{display:none}",
+    ".sv-screen.sv27 .sv-collection-item{flex:0 0 18%;min-width:0;padding:.25em .42em .4em;cursor:pointer}",
+    ".sv-screen.sv27 .sv-collection-item .sv-cut{padding-bottom:150%}",
+    ".sv-screen.sv27 .sv-collection-item.focus .sv-cut,.sv-screen.sv27 .sv-collection-item:hover .sv-cut{box-shadow:0 0 0 .17em #fff}",
+    ".sv-screen.sv27 .sv-collection-item.sv-current .sv-cut{box-shadow:0 0 0 .12em #ffd054}",
+    ".sv-screen.sv27 .sv-collection-item.sv-current.focus .sv-cut,.sv-screen.sv27 .sv-collection-item.sv-current:hover .sv-cut{box-shadow:0 0 0 .19em #fff}",
+    ".sv-screen.sv27 .sv-collection-label{position:absolute;left:.44em;bottom:.5em;padding:.3em .5em;border-radius:.32em;background:#10151d;color:#fff;font-size:.72em;font-weight:700}",
+    ".sv-screen.sv27 .sv-current .sv-collection-label{background:#ffd054;color:#131720}",
+    ".sv-screen.sv27 .sv-collection-item .sv-name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:2.44em;overflow:hidden}",
+    ".sv-screen.sv27 .sv-collection-item .sv-meta{white-space:normal}",
+    "@media(max-aspect-ratio:6/5){.sv-screen.sv27 .sv-collection-item{flex-basis:34%}}",
     ".sv-screen.sv27 .sv-note{position:relative;margin:.4em 0 1em;color:#c5d1e0;font-size:1em}",
     ".sv-screen.sv27.sv-loading .sv-note:before{content:\"\";display:inline-block;width:.54em;height:.54em;border-radius:50%;background:#ffd054;vertical-align:.08em;margin-right:.6em}",
     ".sv-screen.sv27.sv-problem .sv-seasons{border:0;padding:0;margin-bottom:.7em}",
@@ -1532,6 +1550,51 @@
     var meta=Lampa.Timeline.link?Lampa.Timeline.link(card,season||undefined,ep):null;
     return Lampa.Timeline.view(Lampa.Utils.hash(id),meta);
   }
+  // Collections are catalogue metadata only. Prefer the already filtered results
+  // from Lampa's full-card event; never guess a collection by title or fetch its videos.
+  function tmdbId(value){return /^[1-9]\d{0,10}$/.test(String(value||''))?String(value):'';}
+  function collectionRef(card){return tmdbId(card.belongs_to_collection&&card.belongs_to_collection.id);}
+  function collectionAllowed(card){
+    if(isSeries(card)||!tmdbId(card.id)||card.adult||card.softcore||!isOn('collections',true)||
+      (card.source&&card.source!=='tmdb'&&card.source!=='cub'))return false;
+    try{if(Lampa.ParentalControl&&Lampa.ParentalControl.enabled&&Lampa.ParentalControl.enabled())return false;
+      if(Lampa.Storage&&/^(true|1|on)$/i.test(String(Lampa.Storage.get('parental_control',false))))return false;}catch(ignore){return false;}
+    return true;
+  }
+  function collectionApi(){
+    var api=Lampa.Api&&Lampa.Api.sources&&Lampa.Api.sources.tmdb;
+    return api&&typeof api.get==='function'?api:null;
+  }
+  function collectionData(card,raw){
+    if(!collectionAllowed(card)||!raw||typeof raw!=='object')return null;
+    var id=tmdbId(raw.id),ref=collectionRef(card);
+    if(!id||ref&&id!==ref)return null;
+    var list=Array.isArray(raw.results)?raw.results:raw.parts;
+    if(!Array.isArray(list))return null;
+    var seen={},parts=[],name=clean(raw.name||(card.belongs_to_collection||{}).name);
+    function img(p){return typeof p==='string'&&/^\/[\w.\/-]+$/.test(p)?p:'';}
+    list.forEach(function(v){
+      if(!v||typeof v!=='object'||v.adult||v.softcore||isSeries(v)||(v.media_type&&v.media_type!=='movie'))return;
+      var key=tmdbId(v.id),title=clean(v.title||v.original_title);
+      if(!key||!title||seen[key])return;
+      seen[key]=true;
+      var item={id:Number(key),title:title,original_title:clean(v.original_title),source:'tmdb',media_type:'movie',
+        release_date:/^\d{4}(?:-\d{2}-\d{2})?$/.test(String(v.release_date||''))?String(v.release_date):'',
+        overview:clean(v.overview),poster_path:img(v.poster_path),backdrop_path:img(v.backdrop_path),
+        vote_average:Math.max(0,Math.min(10,Number(v.vote_average)||0)),belongs_to_collection:{id:Number(id),name:name}};
+      parts.push(item);
+    });
+    parts.sort(function(a,b){
+      var x=a.release_date||'9999',y=b.release_date||'9999';
+      return x<y?-1:x>y?1:a.id-b.id;
+    });
+    var index=-1;parts.some(function(p,i){if(String(p.id)!==String(card.id))return false;index=i;return true;});
+    if(index<0||parts.length<2)return null;
+    // Bound thumbnail/DOM work on large catalogues; retain the current title.
+    var start=Math.max(0,index-23),total=parts.length;
+    if(total>24)parts=parts.slice(start,start+24);
+    return {id:Number(id),name:name,results:parts,total:total};
+  }
   function Screen(obj){
     var self=this,card=obj.movie||{},alive=true,running=false,initiated=false,last=null;
     var root=$('<div class="sv-screen sv27"></div>'),refreshProgress=false;
@@ -1543,6 +1606,11 @@
     var tabs=$('<div class="sv-row sv-tabs"></div>').appendTo(tray);
     var count=$('<div class="sv-count"></div>').appendTo(tray);
     var note=$('<div class="sv-note" role="status"></div>').appendTo(root),grid=$('<div class="sv-grid"></div>').appendTo(root);
+    var collection=$('<section class="sv-collection" aria-label="Фільмова колекція"></section>').appendTo(root).hide();
+    var collHead=$('<div class="sv-collection-head"><div class="sv-collection-title"></div></div>').appendTo(collection);
+    var collHint=$('<div class="sv-collection-hint"></div>').appendTo(collection);
+    var collRail=$('<div class="sv-collection-rail"></div>').appendTo(collection);
+    var coll=collectionData(card,obj.svCollection),collReady=false,collExpanded=!liteMode(),collBuilt=false,collTried=!!obj.svCollection,collPending=false,collToken=0;
     var selected=Number(obj.svSeason)||Number(get('season_'+card.id,0))||1,chosen='',wanted=Number(obj.svEpisode)||0;
     var groups={},info={},metaTasks={},series=isSeries(card);
     var pendingEpisode=0,pendingSeason=0;
@@ -1576,7 +1644,7 @@
       if(self.searchStop)self.searchStop('playback');
       if(self.busyStop)self.busyStop();
       self.clearExtras();
-      metaTasks={};
+      metaTasks={};collToken++;collPending=false;
     };
     this.available=function(){return alive;};
     function fit(){
@@ -1596,6 +1664,16 @@
         returnTile=el;pendingEpisode=0;pendingSeason=0;
       }
       var box=root[0].getBoundingClientRect(),item=el.getBoundingClientRect(),pad=w.innerWidth*.018;
+      if(collection[0].contains(el)){
+        if(collRail[0].contains(el)){
+          var rail=collRail[0].getBoundingClientRect();
+          if(item.right>rail.right)collRail[0].scrollLeft+=item.right-rail.right+8;
+          if(item.left<rail.left)collRail[0].scrollLeft-=rail.left-item.left+8;
+        }
+        if(item.bottom>box.bottom-pad)root[0].scrollTop+=item.bottom-box.bottom+pad;
+        else if(item.top<box.top+pad)root[0].scrollTop-=box.top-item.top+pad;
+        return;
+      }
       if($(el).hasClass('sv-btn')){
         root[0].scrollTop=0;
         if(el.parentNode===tabs[0]){
@@ -1637,6 +1715,95 @@
       el.html(glyph(iconName)).attr('title',text);
       $('<span></span>').text(text).appendTo(el);
       return el;
+    }
+    function collectionFirst(){
+      return collReady&&collection.css('display')!=='none'&&(collHead.find('.selector')[0]||collRail.find('.selector')[0])||null;
+    }
+    function collectionProgress(){
+      if(!collBuilt||!coll||!Lampa.Timeline||!Lampa.Timeline.view||!Lampa.Utils||!Lampa.Utils.hash)return;
+      var earlierUnknown=false,current=false,currentDone=false,nextPart=null;
+      collRail.children().each(function(i){
+        var part=coll.results[i],tile=$(this),percent=0,known=false;
+        if(!part)return;
+        try{
+          var t=timelineFor(part,0,0,'')||{};
+          percent=Math.max(0,Math.min(100,Number(t.percent)||0));known=true;
+        }catch(ignore){}
+        tile.find('.sv-progress,.sv-done').remove();
+        if(percent>=90)$('<div class="sv-done" title="Переглянуто"></div>').html(glyph('check')).appendTo(tile.find('.sv-cut'));
+        else if(percent>0)$('<div class="sv-progress"><div class="sv-read"></div></div>').appendTo(tile.find('.sv-cut')).find('.sv-read').css('width',percent+'%');
+        var isCurrent=String(part.id)===String(card.id);
+        if(isCurrent){current=true;currentDone=percent>=90;}
+        else if(!current&&known&&!percent)earlierUnknown=true;
+        else if(current&&!nextPart)nextPart=part;
+        tile.find('.sv-collection-status').text(percent>=90?'Переглянуто':percent>0?'Прогрес '+Math.floor(percent)+'%':known?'Немає історії':'');
+      });
+      collHint.text(currentDone&&nextPart?'Наступна частина: '+nextPart.title:earlierUnknown?'Є попередні частини без збереженого прогресу. Переглянь їх, якщо ще не бачив.':'');
+    }
+    function openPart(part,el){
+      if(!alive||!running||!collReady||!collectionAllowed(card))return;
+      if(String(part.id)===String(card.id))return focus(grid.find('.selector')[0]||tabs.find('.selector')[0]||actions.find('.selector')[0]||el);
+      last=el;
+      // Stop optional work on the previous card before opening the chosen title.
+      self.quietForPlayback();
+      try{Lampa.Activity.push({title:'Світло UA β · '+version,component:'svitlo_beta_play',movie:part,
+        svCollection:coll,url:'',page:1});}catch(ignore){notify('Не вдалося відкрити частину колекції');restore();}
+    }
+    function buildCollection(){
+      if(!coll||collBuilt)return;
+      collBuilt=true;
+      coll.results.forEach(function(part){
+        var current=String(part.id)===String(card.id);
+        var el=$('<div class="sv-collection-item"><div class="sv-cut"><img alt="" loading="lazy"><div class="sv-fade"></div></div><div class="sv-name"></div><div class="sv-meta sv-collection-year"></div><div class="sv-meta sv-collection-status"></div></div>').appendTo(collRail);
+        el.attr('data-movie',part.id).toggleClass('sv-current',current);
+        el.find('.sv-name').text(part.title);el.find('.sv-collection-year').text(year(part.release_date));
+        if(current)$('<div class="sv-collection-label"></div>').text('Поточний').appendTo(el.find('.sv-cut'));
+        var img=el.find('img');
+        if(liteMode())img.attr('decoding','async');
+        picture(img,[imagePath(part.poster_path,liteMode()?'w185':'w342'),imagePath(part.backdrop_path,liteMode()?'w300':'w500')]);
+        bind(el,function(){openPart(part,el[0]);});
+      });
+    }
+    function fetchCollection(explicit){
+      var api=collectionApi(),id=collectionRef(card);
+      if(!api||!id||collTried||collPending||!running||!collReady)return;
+      collTried=true;collPending=true;
+      var token=++collToken;
+      function finish(raw){
+        if(!alive||token!==collToken)return;
+        collPending=false;coll=collectionData(card,raw);
+        if(!running||!collReady)return;
+        if(!coll&&explicit)notify('Фільмова колекція недоступна');
+        syncCollection();
+        if(explicit&&!coll&&running)focus(grid.find('.selector')[0]||tabs.find('.selector')[0]||actions.find('.selector')[0]);
+        else if(explicit&&coll&&collExpanded&&running)focus(collRail.find('.selector')[0]||collectionFirst());
+      }
+      // Reuse Lampa's TMDB transport and settings, no additional service or key.
+      try{api.get('collection/'+id,{},finish,function(){finish(null);});}catch(ignore){finish(null);}
+    }
+    function syncCollection(){
+      if(!collReady||!collectionAllowed(card)){
+        collection.hide();return;
+      }
+      var canFetch=!collTried&&!!collectionRef(card)&&!!collectionApi();
+      if(!coll&&!canFetch&&!collPending){collection.hide();return;}
+      if(!coll&&!liteMode()&&!collPending){collection.hide();fetchCollection(false);return;}
+      if(!coll&&!liteMode()){collection.hide();return;}
+      collection.show();
+      collHead.find('.sv-collection-title').text('Фільмова колекція'+(coll&&coll.name?' · '+coll.name:''));
+      if(liteMode()){
+        var toggle=collHead.find('.sv-collection-toggle');
+        if(!toggle.length)toggle=pill(collHead,'',function(){
+          collExpanded=!collExpanded;
+          if(collExpanded&&!coll)fetchCollection(true);
+          if(!collExpanded){collRail.empty();collBuilt=false;collHint.empty();}
+          syncCollection();
+        },'sv-collection-toggle');
+        toggle.text(collPending?'Завантаження…':collExpanded?'Згорнути':'Показати'+(coll?' · '+coll.results.length:'')).attr('aria-expanded',collExpanded?'true':'false');
+      }
+      collRail.toggle(!!coll&&collExpanded);
+      if(coll&&collExpanded){buildCollection();collectionProgress();}
+      else collHint.empty();
     }
     function infoLine(){
       var line=hero.find('.sv-line').empty(),rating=Number(card.vote_average);
@@ -1736,6 +1903,7 @@
     }
     function progress(){
       refreshProgress=false;
+      if(alive)collectionProgress();
       if(!alive||!card.id||!grid.children().length)return;
       var next=null,old=actions.find('.sv-resume'),previous=last,done=0,tiles=grid.find('.sv-tile');
       if(!Lampa.Timeline||!Lampa.Timeline.view||!Lampa.Utils||!Lampa.Utils.hash)return;
@@ -1910,6 +2078,7 @@
       returnTile=preferred||grid.find('.selector')[0]||null;
       last=pendingEpisode?actions.find('.sv-source')[0]:preferred||actions.find('.sv-resume')[0]||returnTile;
       wanted=0;
+      collReady=true;syncCollection();
       if(running)restore();
       if(self.loadSeason)self.loadSeason(selected);
     }
@@ -2030,22 +2199,35 @@
       if(self.retry)pill(tabs,'Повторити пошук',self.retry);
       if(self.edit)pill(tabs,'Змінити запит',self.edit);
       if(self.choose)pill(tabs,'Усі збіги',self.choose);
+      collReady=true;syncCollection();
       last=tabs.find('.sv-switch,.sv-inline')[0]||tabs.find('.selector')[0]||actions.find('.selector')[0];restore();
       if(embedded&&r&&!series)return openEmbedded;
     };
     this.loading=function(text,cancel,watch){
+      collReady=false;collection.hide();
       root.removeClass('sv-problem').addClass('sv-loading');grid.empty();tabs.empty();trayMode('hidden');actions.empty();note.text(text+'…');
       var quick=webPlayerAllowed()&&watch&&pill(actions,'Дивитися тут',watch,'sv-inline sv-watch');
       var exit=pill(actions,'Скасувати',cancel);
       last=(quick||exit)[0];restore();
     };
     function nav(dir){
+      if(last&&collection[0].contains(last)){
+        var row=collRail.children('.selector'),i=row.index(last);
+        if(i>=0&&(dir==='left'||dir==='right'))return focus(row[Math.max(0,Math.min(i+(dir==='left'?-1:1),row.length-1))]);
+        if(dir==='down'&&i<0&&row.length)return focus(row[0]);
+        if(dir==='up'){
+          if(i>=0&&collHead.find('.selector').length)return focus(collHead.find('.selector')[0]);
+          return focus(returnTile&&grid[0].contains(returnTile)?returnTile:grid.children('.selector')[0]||tabs.find('.selector')[0]||actions.find('.selector')[0]);
+        }
+        return;
+      }
       if(last && grid[0].contains(last)){
         returnTile=last;
         var cells=grid.children(),i=cells.index(last);
         var cols=w.innerWidth/w.innerHeight<=1.2?2:4;
         if(dir==='up' && i<cols)return focus(tabs.find('.sv-on')[0]||actions.find('.selector')[0]);
         if(dir==='down' && (Math.floor(i/cols)+1)*cols<cells.length)return focus(cells[Math.min(i+cols,cells.length-1)]);
+        if(dir==='down'&&collectionFirst())return focus(collectionFirst());
         if(dir==='up' && i>=cols)return focus(cells[i-cols]);
         if(dir==='left'||dir==='right'){
           var j=i+(dir==='left'?-1:1);
@@ -2056,12 +2238,13 @@
       if(last && tabs[0].contains(last)){
         var buttons=tabs.children(),k=buttons.index(last);
         if(dir==='down'&&grid.children().length)return focus(returnTile||grid.children()[0]);
+        if(dir==='down'&&collectionFirst())return focus(collectionFirst());
         if(dir==='up')return focus(actions.find('.sv-resume')[0]||actions.children()[0]);
         if(dir==='left'||dir==='right')return focus(buttons[Math.max(0,Math.min(k+(dir==='left'?-1:1),buttons.length-1))]);
       }
       if(last && actions[0].contains(last)){
         var controlsList=actions.children('.selector'),a=controlsList.index(last);
-        if(dir==='down')return focus(tabs.find('.sv-on')[0]||tabs.children()[0]||grid.children()[0]||last);
+        if(dir==='down')return focus(tabs.find('.sv-on')[0]||tabs.children()[0]||grid.children()[0]||collectionFirst()||last);
         if(dir==='left'||dir==='right')return focus(controlsList[Math.max(0,Math.min(a+(dir==='left'?-1:1),controlsList.length-1))]);
       }
       if(w.Navigator && w.Navigator.canmove && w.Navigator.canmove(dir))w.Navigator.move(dir);
@@ -2089,14 +2272,14 @@
         up:function(){nav('up');},down:function(){nav('down');},left:function(){nav('left');},right:function(){nav('right');},
         back:function(){if(self.searchStop)self.searchStop();if(self.busyStop)self.busyStop();Lampa.Activity.backward();}});
       if(!initiated){initiated=true;launch(card,{season:obj.svSeason,episode:obj.svEpisode},self);}
-      else restore();
+      else{syncCollection();restore();}
     };
     this.pause=this.stop=function(){running=false;refreshProgress=true;if(self.closeFrame)self.closeFrame(true);};
     this.destroy=function(){
       var bus=Lampa.Timeline&&Lampa.Timeline.listener;
       if(bus&&bus.follow&&bus.remove)bus.remove('update',timelineUpdate);
       if(self.stopWatch)self.stopWatch();
-      alive=false;running=false;metaTasks={};self.clearExtras();if(self.searchStop)self.searchStop();if(self.closeFrame)self.closeFrame(true);if(self.busyStop)self.busyStop();w.removeEventListener('resize',fit);root.remove();};
+      alive=false;running=false;collToken++;metaTasks={};self.clearExtras();if(self.searchStop)self.searchStop();if(self.closeFrame)self.closeFrame(true);if(self.busyStop)self.busyStop();w.removeEventListener('resize',fit);root.remove();};
   }
   // Session only. Store parsed catalogue fields, never HTML, player URLs or errors.
   var catalogueCache=[],catalogueHealth=[];
@@ -3505,6 +3688,7 @@
     add({name:prefix+'web_player',type:'trigger',default:false},'Дозволити вбудований плеєр сайту','Вимкнено типово. У цьому режимі доступні лише штатний плеєр Lampa та вибір іншого джерела.');
     add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Вимкни для швидкого старту в автоматичній якості.');
     add({name:prefix+'info',type:'button'},'Режим · '+(inBrowser()?'Браузер':'Android TV'),inBrowser()?'Пошукові запити та сторінки обробляє сервер Світло UA β. Відео йде безпосередньо з джерела.':'Прямі запити з пристрою до джерел.');
+    add({name:prefix+'collections',type:'trigger',default:true},'Фільмові колекції','Попередні та наступні частини за даними TMDB. У Lite відкриваються за натисканням.');
     add({name:prefix+'tiles',type:'trigger',default:true},'Картки серій','Вимкни, щоб повернути попереднє меню списком.');
     sites.forEach(function(s) {
       add({name:prefix+s.id,type:'trigger',default:s.initial},s.name,s.id==='ku'?'Новинки · kinoukr.tv':s.id==='fm'?'Автопошук карток · '+s.domain:s.id==='kl'?'UAFilm у UAFresh · '+s.domain:'Шукати на '+s.domain);
@@ -3540,7 +3724,7 @@
       btn.on('hover:enter',function(ev,ctx){
         ctx=ctx||{};
         if(supportsScreen && isOn('tiles',true)){
-          Lampa.Activity.push({title:'Світло UA β · '+version,component:'svitlo_beta_play',movie:e.data.movie,url:'',page:1,svSeason:ctx.season,svEpisode:ctx.episode});
+          Lampa.Activity.push({title:'Світло UA β · '+version,component:'svitlo_beta_play',movie:e.data.movie,svCollection:e.data.collection||null,url:'',page:1,svSeason:ctx.season,svEpisode:ctx.episode});
         }else launch(e.data.movie,ctx);
       });
       var target=root.find('.view--torrent').first();

@@ -9,7 +9,7 @@ const player=i=>'https://hdvbua.pro/embed/'+i;
 const frame=i=>'<iframe src="'+player(i)+'"></iframe>';
 const leaf=i=>'file:"'+media+i+'.mp4"';
 const list=(n)=>Array.from({length:n},(_,i)=>frame(i+1)).join('');
-function newApp(mode,scenario,serve,movie){
+function newApp(mode,scenario,serve,movie,options={}){
   const dom=new JSDOM('<main><div class="buttons--container"></div></main>',{url:'https://app.example.org/',runScripts:'outside-only'});
   const w=dom.window,$=w.$=require('jquery')(w),controllers={},events=[],pending=[],calls=[],played=[],notified=[];
   const uf=scenario.startsWith('uf'),tv=uf||scenario.startsWith('tv');
@@ -17,6 +17,7 @@ function newApp(mode,scenario,serve,movie){
   Object.assign(card,{id:553133,source:'tmdb'},movie);
   for(const id of ['us','en','kt','uf','fm','au','uk','at','ku','eu','kl','ua'])prefs['svitlo_beta_'+id]=id===(uf?'uf':'us');
   let screen,C,focus,active='content',menu,playlist;
+  const stack=[],pushes=[];
   function respond(raw,ok,fail,net){
     const u=new URL(raw),obj={host:u.searchParams.get('site')||u.hostname,path:u.searchParams.get('path')||u.pathname,
       q:u.searchParams.get('title')||u.searchParams.get('story')||u.searchParams.get('search_word'),ok,fail,net};
@@ -33,7 +34,14 @@ function newApp(mode,scenario,serve,movie){
   w.open=()=>assert.fail('unexpected external tab');
   w.Lampa={
     Component:{add:(n,c)=>C=c},Listener:{follow:(_,f)=>events.push(f)},
-    Activity:{push:o=>{screen=new C(o);screen.activity={loader(){}};screen.create();$('body').append(screen.render(true));screen.start();},backward:()=>screen.destroy()},
+    Activity:{push:o=>{
+      pushes.push(o);
+      if(options.stack&&screen?.available()){screen.pause();$(screen.render(true)).hide();stack.push(screen);}
+      screen=new C(o);screen.activity={loader(){}};screen.create();$('body').append(screen.render(true));screen.start();
+    },backward:()=>{
+      screen.destroy();
+      if(stack.length){screen=stack.pop();$(screen.render(true)).show();screen.start();}
+    }},
     Controller:{add:(k,c)=>controllers[k]=c,enabled:()=>({name:active}),collectionSet(){},collectionFocus:el=>{focus=el;$(el).trigger('hover:focus');},toggle:k=>{active=k;controllers[k]?.toggle();}},
     Select:{show:m=>menu=m,hide:()=>menu=null,opened:()=>!!menu},
     SettingsApi:{addComponent(){},addParam:o=>settings.push(o)},
@@ -48,10 +56,10 @@ function newApp(mode,scenario,serve,movie){
     this.send=()=>respond(this.url,body=>{this.status=200;this.responseText=body;this.readyState=4;this.onload();},status=>{this.status=status;this.readyState=4;this.onload();},this);
   };
   w.eval(beta);
-  events[0]({type:'complite',object:{activity:{render:()=>$('main')}},data:{movie:card}});
-  return {$,w,card,prefs,settings,enter,pick,pending,calls,played,notified,open:()=>enter('.view--svitlo-beta'),
+  events[0]({type:'complite',object:{activity:{render:()=>$('main')}},data:{movie:card,collection:options.collection}});
+  return {$,w,card,prefs,settings,enter,pick,pending,calls,played,notified,pushes,open:()=>enter('.view--svitlo-beta'),
     move:dir=>controllers.content[dir](),back:()=>controllers.content.back(),get screen(){return screen;},get focus(){return focus;},get menu(){return menu;},
-    get playlist(){return playlist;},close:()=>{if(screen?.available())screen.destroy();w.close();}};
+    get playlist(){return playlist;},close:()=>{if(screen?.available())screen.destroy();stack.forEach(s=>{if(s.available())s.destroy();});w.close();}};
 }
 async function measure(mode){
   let app=newApp(mode,'speed',o=>{
