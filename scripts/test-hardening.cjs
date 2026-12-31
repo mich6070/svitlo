@@ -1,0 +1,156 @@
+// Offline audit regressions; no live providers or media/network fetches.
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {JSDOM,ResourceLoader}=require('jsdom');
+const beta=fs.readFileSync(path.join(__dirname,'../docs/beta.js'),'utf8');
+const old=process.env.SV_PREVIOUS_BUILD&&fs.readFileSync(process.env.SV_PREVIOUS_BUILD,'utf8');
+function check(name,fn){fn();console.log('PASS audit',name);}
+function fixture(){
+  const dom=new JSDOM('<main><div class="buttons--container"></div></main>',{url:'https://app.example.org/',runScripts:'outside-only'});
+  const w=dom.window,$=w.$=require('jquery')(w),listeners={},prefs={},notices=[],timers=new Map();let n=0;
+  w.setTimeout=cb=>{timers.set(++n,cb);return n;};
+  w.clearTimeout=id=>timers.delete(id);
+  w.appready=true;
+  const Lampa={Storage:{get:(k,d)=>prefs[k]??d,set:(k,v)=>prefs[k]=v},Listener:{follow:(type,fn)=>(listeners[type]??=[]).push(fn)},
+    Controller:{enabled:()=>({name:'content'})},Noty:{show:msg=>notices.push(msg)},
+    SettingsApi:{addComponent(){},addParam(){}}};
+  w.Lampa=Lampa;
+  function flush(){
+    for(let i=0;timers.size&&i<150;i++){const [id,cb]=timers.entries().next().value;timers.delete(id);cb();}
+    assert.equal(timers.size,0);
+  }
+  function emit(type,event){for(const fn of listeners[type]||[])fn(event);}
+  function full(){emit('full',{type:'complete',data:{movie:{title:'Тест'}},object:{activity:{render:()=>$('main')}}});}
+  return {w,$,Lampa,prefs,listeners,notices,timers,flush,emit,full,close:()=>w.close()};
+}
+check('boot timeout then successful reload',()=>{
+  const f=fixture();
+  try{
+    delete f.w.Lampa;f.w.eval(beta);assert.equal(f.w.svitloUaBetaBoot,true);
+    f.flush();assert.equal(f.w.svitloUaBetaBoot,false);
+    f.w.Lampa=f.Lampa;f.w.eval(beta);f.full();
+    assert.equal(f.$('.view--svitlo-beta').length,1);assert.equal(f.timers.size,0);
+  }finally{f.close();}
+});
+check('app event never arrives then later reload',()=>{
+  const f=fixture();
+  try{
+    f.w.appready=false;f.w.eval(beta);f.flush();assert.equal(f.w.svitloUaBetaBoot,false);
+    f.w.appready=true;f.w.eval(beta);f.emit('app',{type:'ready'});f.full();
+    assert.equal(f.$('.view--svitlo-beta').length,1);assert.equal(f.listeners.full.length,1);
+  }finally{f.close();}
+});
+check('ready event before storage becomes available',()=>{
+  const f=fixture();
+  try{
+    f.w.appready=false;const storage=f.Lampa.Storage;delete f.Lampa.Storage;
+    f.w.eval(beta);f.emit('app',{type:'ready'});assert(!f.listeners.full);
+    f.Lampa.Storage=storage;f.flush();f.full();
+    assert.equal(f.$('.view--svitlo-beta').length,1);
+  }finally{f.close();}
+});
+check('failure after registration cannot duplicate active callback',()=>{
+  const f=fixture();
+  try{
+    const follow=f.Lampa.Listener.follow;
+    f.Lampa.Listener.follow=(type,fn)=>{follow(type,fn);if(type==='full')throw Error('fixture');};
+    f.w.eval(beta);assert.equal(f.w.svitloUaBetaBoot,false);f.full();assert.equal(f.$('.view--svitlo-beta').length,0);
+    f.Lampa.Listener.follow=follow;f.w.eval(beta);f.full();f.w.eval(beta);f.full();
+    assert.equal(f.$('.view--svitlo-beta').length,1);
+    assert.equal(f.$('#svitlo-holiday-style').length,1);
+    assert.equal(f.listeners.full.length,2);assert(f.notices.length);
+  }finally{f.close();}
+});
+check('optional settings failure preserves entry',()=>{
+  const f=fixture();
+  try{
+    f.Lampa.SettingsApi.addParam=()=>{throw Error('fixture');};
+    f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
+  }finally{f.close();}
+});
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy};Lampa=w.Lampa;\n})(window);');
+check('strict URL and configured domain syntax',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites[0];
+    for(const host of ['foo.local','x.localhost','foo.internal','foo.home.arpa','foo.lan','127.0.0.1','-bad.example.org','bad-.example.org','https://example.org/path','https://example.org:8443','a'.repeat(64)+'.org']){
+      f.prefs.svitlo_beta_host_us=host;assert.equal(a.host(site),'',host);
+    }
+    f.prefs.svitlo_beta_host_us='https://www.example.org/';assert.equal(a.host(site),'www.example.org');
+    for(const u of ['https://127.0.0.1/a','https://printer.local/a','https://foo.internal/a','https://x.home.arpa/a','http://example.org/a','https://user@example.org/a','https://example.org:81/a']){
+      assert.equal(a.url(u),'',u);assert.equal(a.allowed(u,u),false,u);
+    }
+    assert.equal(a.allowed('https://www.example.org/a','https://example.org/'),true);
+    assert.equal(a.allowed('not a url','another invalid url'),false);
+  }finally{f.close();}
+});
+check('www path variants without parameters',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites.find(x=>x.id==='eu');
+    for(const base of ['https://uakino.eu/','https://www.uakino.eu/']){
+      for(const prefix of ['https://uakino.eu','https://www.uakino.eu','']){
+        const html='<a class="movie-title" href="'+prefix+'/filmy/123-demo.html">Тест</a><div class="movie-desc"><a href="/xfsearch/year/2023/">2023</a></div>';
+        assert.equal(a.euResults(site,base,html).length,1,base+' '+prefix);
+        for(const suffix of ['?x=1','#fragment'])assert.equal(a.euResults(site,base,html.replace('demo.html','demo.html'+suffix)).length,0);
+      }
+    }
+  }finally{f.close();}
+});
+check('detached template and response size guard',()=>{
+  let fetched=0;
+  class DenyResources extends ResourceLoader{fetch(){fetched++;return null;}}
+  const dom=new JSDOM('<main></main>',{url:'https://app.example.org/',runScripts:'dangerously',resources:new DenyResources()});
+  const w=dom.window;w.Lampa={};
+  try{
+    w.eval(expose(beta));const a=w.audit;
+    const doc=a.doc('<script>window.auditExecuted=true</script><img src="https://example.org/a" onerror="window.auditExecuted=true"><iframe src="https://example.org/b"></iframe><svg onload="window.auditExecuted=true"></svg><form id="auditNamed"></form>');
+    assert.equal(doc.querySelectorAll('script,img,iframe,svg,form').length,5);
+    assert.equal(w.auditExecuted,undefined);assert.equal(w.auditNamed,undefined);
+    assert.equal(w.document.querySelectorAll('script,img,iframe,svg,form').length,0);assert.equal(fetched,0);
+    assert.throws(()=>a.doc('x'.repeat(3500001)),/HTML size/);
+  }finally{w.close();}
+});
+check('metadata snapshot keeps ranking and rejects stale identity',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,card={title:'Тест',original_title:'Test',release_date:'2023',source:'tmdb',id:123,aliases:['Інша назва']};
+    const m=a.titleMeta(card),r={label:'Інша назва',alt:'',year:'2023',site:a.sites[0],href:'https://uaserials.my/1-demo.html'};
+    assert.equal(a.rank(r,'Тест',card,m),125);
+    assert.equal(a.rank({...r,year:'2020'},'Тест',card,m),74);
+    assert.equal(a.rank({...r,ids:{tmdb:'99'}},'Тест',card,m),74);
+    card.aliases=['Нова назва'];assert(a.rank(r,'Тест',card,a.titleMeta(card))<75);
+    const html='<div id="dle-content">'+Array.from({length:100},(_,i)=>'<div><a class="short-img" href="/'+(i+1)+'-demo.html">Тест '+i+'</a><span>2023</span></div>').join('')+'</div>';
+    const rows=a.parseResults(a.sites[0],'https://uaserials.my/',html);
+    assert.equal(rows.length,24);
+    if(old){
+      f.w.eval(expose(old));const before=f.w.audit;
+      const previous=before.parseResults(before.sites[0],'https://uaserials.my/',html);
+      assert.equal(JSON.stringify(rows),JSON.stringify(previous));
+    }
+  }finally{f.close();}
+});
+
+check('native request rejects invalid target and strips referer secrets',()=>{
+  const f=fixture();
+  try{
+    f.w.AndroidJS={httpReq(){}};
+    const calls=[];
+    f.Lampa.Reguest=function(){
+      this.timeout=this.clear=()=>{};
+      this.native=(target,ok,fail,unused,config)=>{calls.push({target,headers:config.headers});ok('<p>ok</p>');};
+    };
+    f.Lampa.Select={show(){},hide(){},opened:()=>true};
+    f.w.eval(expose(beta));
+    let denied=false,passed=false;
+    f.w.audit.busy('Test',()=>{},(request,finish)=>{
+      request('https://printer.local/a','https://example.org/',err=>{denied=!!err;});
+      request('https://example.org/catalog','https://example.net/card?private=demo#token',(err,body)=>{passed=!err&&body==='<p>ok</p>';});
+      finish(()=>{});
+    });
+    assert(denied&&passed);assert.equal(calls.length,1);
+    assert.equal(calls[0].headers.Referer,'https://example.net/card');
+    assert(!calls[0].headers.Cookie&&!calls[0].headers.Authorization);
+    assert.equal(f.timers.size,0);
+  }finally{f.close();}
+});

@@ -34,10 +34,10 @@ function test(mode){
     assert.equal(svg.find('.sv-holiday-snow-a, .sv-holiday-snow-b').length,2);
     assert.equal(svg.find('image,script,animate,animateTransform').length,0);
     assert.equal(card().length,1,'do not duplicate the button');
-    assert.equal(active(),mode!=='lite'&&mode!=='disabled');
+    assert.equal(active(),mode!=='lite'&&mode!=='disabled'&&mode!=='android');
     $('aside').html(component.icon);
     assert.equal($('aside .sv-holiday-icon').length,1);
-    assert.equal(params.find(x=>x.param.name===p+'holiday_motion').param.default,true);
+    assert.equal(params.find(x=>x.param.name===p+'holiday_motion').param.default,mode!=='android');
     const css=$('#svitlo-holiday-style').text();
     assert.match(css,/prefers-reduced-motion:reduce/);
     assert.match(css,/html\.sv-holiday-animate .sv-holiday-icon/);

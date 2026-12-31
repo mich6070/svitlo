@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.23 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.24 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.23';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.24';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -13,7 +13,9 @@
     }
     return;
   }
+  var bootOwner={},bootTimer=null,readySeen=false,readyListener=null;
   w.svitloUaBetaBoot = true;
+  w.svitloUaBetaBootOwner=bootOwner;
   w.svitloUaBetaBuild = version;
   // Festive identity: original vector artwork, with no images, timers or network requests.
   var icon = [
@@ -41,7 +43,7 @@
   ].join('\n');
   function syncHolidayMotion(){
     // Keep the small festive icon independent of larger card transitions.
-    $(w.document.documentElement).toggleClass('sv-holiday-animate',!liteMode()&&isOn('holiday_motion',true));
+    $(w.document.documentElement).toggleClass('sv-holiday-animate',!liteMode()&&isOn('holiday_motion',inBrowser()));
   }
   var sites = [
     ['us','UASerials','uaserials.my','a.short-img, a.short-item, a.short-link'],
@@ -90,9 +92,15 @@
   function norm(s) {return clean(s).toLowerCase().replace(/[’‘'ʼ]/g,'').replace(/[^a-zа-яёіїєґ0-9]+/gi,' ').trim();}
   function find(re,s) {var m=re.exec(s||'');return m ? m[1] : '';}
   function year(s) {return find(/(?:^|\D)((?:19|20)\d{2})(?!\d)/,s);}
+  // Reject obvious local/reserved names and invalid DNS labels. This is a
+  // lexical guard, not a DNS/IP/redirect security policy.
+  function publicHost(d){
+    return typeof d==='string'&&d.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i.test(d)&&
+      !/(?:^|\.)(?:localhost|local|internal|onion|invalid|test|example|lan|home|home\.arpa)$/i.test(d);
+  }
   function host(s) {
     var d=String(get('host_'+s.id,'')||s.domain).trim().toLowerCase().replace(/^https:\/\//,'').replace(/\/+$/,'');
-    return /^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,24}$/.test(d) ? d : '';
+    return publicHost(d) ? d : '';
   }
   function url(raw,base) {
     if (!raw || typeof raw!=='string' || raw.length>4096) return '';
@@ -100,13 +108,22 @@
     if (!v || /[\s<>"'\\\x00-\x1f]/.test(v)) return '';
     try {
       var u=new w.URL(v,base);
-      if (u.protocol!=='https:' || u.username || u.password || u.port || !/^(?:[a-z0-9-]+\.)+[a-z]{2,24}$/i.test(u.hostname)) return '';
+      if (u.protocol!=='https:' || u.username || u.password || u.port || !publicHost(u.hostname)) return '';
       return u.href;
     } catch(e) {return '';}
   }
-  function domain(u) {return find(/^https:\/\/([^/]+)/i,u).replace(/^www\./,'');}
-  function allowed(u,base) {return u && domain(u)===domain(base);}
+  function domain(u) {
+    var d=find(/^https:\/\/([a-z0-9.-]+)(?:[/?#]|$)/i,u).toLowerCase();
+    return publicHost(d)?d.replace(/^www\./,''):'';
+  }
+  function allowed(u,base) {var d=domain(u);return !!d&&d===domain(base);}
+  function cardPath(href){
+    try{var u=new w.URL(href);return u.search||u.hash?'':u.pathname;}catch(e){return '';}
+  }
   function doc(text) {
+    // Detached inert fragment: never adopt, append or render remote nodes.
+    // Consumers read only attributes/text; request() caps incoming HTML.
+    if(typeof text!=='string'||text.length>3500000)throw new Error('HTML size or type');
     var t=document.createElement('template');
     t.innerHTML=text;
     return t.content;
@@ -209,7 +226,7 @@
     each(root.querySelector('#dle-content')||root,'a.movie-title[href]',function(a){
       var href=url(a.getAttribute('href'),base);
       if(!allowed(href,base)||seen[href]||list.length>=24)return;
-      var path=href.slice(base.length-1);
+      var path=cardPath(href);
       if(!euCardPath(path))return;
       var label=txt(a),box=a.nextElementSibling;
       if(!label||!box||!box.classList.contains('movie-desc'))return;
@@ -290,8 +307,12 @@
       seen[href]=true;
       out.push(catalogueFacts({site:s,ids:catalogIds(a),href:href,label:label,year:yr,season:sn,alt:alt},info+' '+facts.join(' '),a));
     }
-    each(block,s.selector,read);
-    if(!out.length && block!==root) each(block,'a[href]',read);
+    function scan(selector){
+      var links=block.querySelectorAll(selector);
+      for(var i=0;i<links.length&&out.length<24;i++)read(links[i]);
+    }
+    scan(s.selector);
+    if(!out.length && block!==root)scan('a[href]');
     return out;
   }
   // Compare only IDs explicitly attributed to this search result, never adjacent recommendations.
@@ -355,9 +376,13 @@
     var key=matchTitle(text),joined=matchTitle(text.replace(/([a-zа-яіїєґ])[-\u2010\u2011](?=[a-zа-яіїєґ])/ig,'$1'));
     return key!==joined?[key,joined]:[key];
   }
-  function named(r,card){
-    var keys=[];
-    titleSet(card).forEach(function(label){keys=keys.concat(titleKeys(label));});
+  function titleMeta(card){
+    var labels=titleSet(card),keys=[],normalized=labels.map(norm).filter(Boolean);
+    labels.forEach(function(label){keys=keys.concat(titleKeys(label));});
+    return {labels:labels,keys:keys,normalized:normalized};
+  }
+  function named(r,card,meta){
+    var keys=(meta||titleMeta(card)).keys;
     return [r.label,r.alt].some(function(v){
       return String(v||'').split(/\s+\/\s+|•/).some(function(t){
         return titleKeys(t).some(function(k){return k&&keys.indexOf(k)!==-1;});
@@ -367,10 +392,11 @@
   // Catalogue labels can be useful search hints, but are not proof of identity.
   // Only suggest localized alternatives from an independently matched row with
   // a matching year or explicit ID. Never add them to trusted titleSet(card).
-  function catalogueAliases(rows,card){
-    var known=titleSet(card).map(norm),seen={},out=[],cy=year(card.release_date||card.first_air_date||card.year);
+  function catalogueAliases(rows,card,meta){
+    meta=meta||titleMeta(card);
+    var known=meta.normalized,seen={},out=[],cy=year(card.release_date||card.first_air_date||card.year);
     rows.forEach(function(r){
-      if(r.guide||r.indexed||r.announcement||!trusted(r,card)||(!(cy&&r.year===cy)&&idMatch(r,card)!==1))return;
+      if(r.guide||r.indexed||r.announcement||!trusted(r,card,meta)||(!(cy&&r.year===cy)&&idMatch(r,card)!==1))return;
       [r.label,r.alt].forEach(function(v){
         String(v||'').split(/\s+\/\s+|•/).forEach(function(part){
           var label=clean(part),key=matchTitle(label);
@@ -467,10 +493,10 @@
     if(tv&&!r.season&&!r.range&&!r.total&&/\/(films|filmy|movies)\//i.test(r.href))return 'У каталозі фільм';
     return '';
   }
-  function trusted(r,card){
+  function trusted(r,card,meta){
     if(r.indexed)return true;
     if(conflict(r,card))return false;
-    return idMatch(r,card)>0||named(r,card);
+    return idMatch(r,card)>0||named(r,card,meta);
   }
   // Some catalogues discard every word shorter than three characters.
   // These are public title references, never episode or playback addresses.
@@ -562,8 +588,9 @@
     })[0];
     if(next)return entry('Інше джерело · '+next.site.name,next.label+' · Сезон '+next.season,function(){open(next);});
   }
-  function rank(r,q,card) {
-    var names=[q].concat(titleSet(card)).map(norm).filter(Boolean);
+  function rank(r,q,card,meta) {
+    meta=meta||titleMeta(card);
+    var query=norm(q),names=query?[query].concat(meta.normalized):meta.normalized;
     var score=0, cy=year(card.release_date||card.first_air_date||card.year);
     (r.label+' / '+r.alt).split(/\s+\/\s+|•/).forEach(function(part) {
       var key=norm(part);
@@ -574,7 +601,7 @@
         else if((' '+key+' ').indexOf(' '+n+' ')!==-1) score=Math.max(score,45);
       });
     });
-    if(!trusted(r,card))return Math.min(74,score);
+    if(!trusted(r,card,meta))return Math.min(74,score);
     return (idMatch(r,card)>0?150:cy && r.year===cy?125:100)+(r.season?3:0);
   }
   // Restrict embedded players to known HTTPS hosts. Do not load ads, scripts or arbitrary iframes.
@@ -924,6 +951,7 @@
     }
     function request(u,ref,cb,limit) {
       if(!active)return;
+      if(!url(u))return cb('Неприпустима адреса','');
       var web=inBrowser(),net=web ? new w.XMLHttpRequest() : new Lampa.Reguest(),sent=false,token={net:net},ms=(domain(u)==='zetvideo.net'||domain(u)==='ashdi.vip')?18000:(web?12000:8500);
       if(limit)ms=Math.min(ms,limit);
       pending.push(token);
@@ -959,7 +987,7 @@
         }
         net.timeout(ms);
         var headers={'Accept-Language':'uk-UA,uk;q=0.9,en;q=0.7'};
-        if(ref)headers.Referer=ref;
+        if(ref&&url(ref))headers.Referer=ref.split(/[?#]/)[0];
         net[typeof net['native']==='function'?'native':'silent'](u,function(x){done('',x);},function(e){
           done(e&&Number(e.status)?'HTTP '+Number(e.status):'Мережа або обмеження сайту');
         },false,{dataType:'text',headers:headers});
@@ -2412,7 +2440,7 @@
   function launch(card,context,view) {
     var name=clean(card.title||card.name||card.original_title||card.original_name),original=clean(card.original_title||card.original_name);
     var q=name, results=[],status=[],successful=0,prev=(Lampa.Controller.enabled()||{}).name||'full_start',last='';
-    var target=context||{};
+    var target=context||{},cardMeta=titleMeta(card);
     function episodeDirectory(){
       return results.filter(function(row){
         return row.guide && isOn('uf',true) && host(row.site)===row.site.domain;
@@ -2486,8 +2514,8 @@
         catalogue(fm,title,request,true,function(err,items){
           finish(function(){
             progressState.fm=err||('Збігів: '+items.length);
-            items=items.filter(function(r){return rank(r,title,card)>0||idMatch(r,card)>0;});
-            items.sort(function(a,b){return rank(b,title,card)-rank(a,title,card);});
+            items=items.filter(function(r){return (r.score=rank(r,title,card,cardMeta))>0||idMatch(r,card)>0;});
+            items.sort(function(a,b){return b.score-a.score;});
             var rows=items.map(function(r){
               return entry(r.label,[r.alt,r.year,'Filmix'].filter(Boolean).join(' · '),function(){loadItem(r);});
             });
@@ -2516,7 +2544,7 @@
           var list=[];
           if(!err)try{
             list=items.filter(function(r){return cardLink(r.href,ku);});
-            list.forEach(function(r){r.score=rank(r,q,card);});
+            list.forEach(function(r){r.score=rank(r,q,card,cardMeta);});
             list.sort(function(a,b){return b.score-a.score;});
           }catch(ignore){err='Формат каталогу змінився';}
           finish(function(){
@@ -2548,7 +2576,7 @@
     function lookupRecent(request,refresh,done){
       catalogue(ku,'',request,refresh,function(err,list,cached){
         if(err)return done(ku,err,[]);
-        var choices=list.filter(function(r){return cardLink(r.href,ku)&&trusted(r,card);});
+        var choices=list.filter(function(r){return cardLink(r.href,ku)&&trusted(r,card,cardMeta);});
         if(choices.length!==1)return done(ku,'',[],cached);
         var r=choices[0];
         request(r.href,'https://'+ku.domain+'/',function(problem,body){
@@ -2557,7 +2585,7 @@
           try{detail=describe(body);}catch(e){return done(ku,'Не вдалося прочитати картку',[]);}
           if(!detail.label||!detail.year||detail.year!==cardYear||detail.kind==='series')return done(ku,'',[],cached);
           var item={label:detail.label,year:detail.year,site:ku,href:r.href,kind:detail.kind,alt:''};
-          if(!trusted(item,card))return done(ku,'',[],cached);
+          if(!trusted(item,card,cardMeta))return done(ku,'',[],cached);
           // Pass the already checked page to this search only. Never place it in the cache.
           recentPage={href:r.href,body:body};
           done(ku,'',[item],cached);
@@ -2580,7 +2608,7 @@
               return menu(site.name+' · '+err,[entry('Інші джерела',name,show),entry('Повторити запит',site.name,function(){inspectCard(u,site);})],show);
             }
             var row={label:heading,href:u,site:site,kind:detail.kind,year:yr,alt:'',score:0};
-            row.score=rank(row,q,card);
+            row.score=rank(row,q,card,cardMeta);
             var match=automatic(row);
             var info=[site.name,yr||'Рік невідомий',match?'Збіг':'Перевір назву та рік'].join(' · ');
             var items=[entry('До джерел',name,show)];
@@ -2856,8 +2884,8 @@
       rows.push(entry('Джерела й діагностика',sourceSummary,sources));
       if(isOn(fm.id,true)&&host(fm))rows.push(entry('Filmix · пошук',filmixCatalogueIssue()?'Каталог недоступний · '+filmixCatalogueIssue():filmixTitle()+' · за запитом',filmixLookup));
       if(isOn('ku',true)&&host(ku)===ku.domain)rows.push(entry('KinoUkr · новинки','Перевірити назву в останніх надходженнях',recent));
-      var aliases=titleSet(card).filter(function(t){return norm(t)!==norm(name)&&norm(t)!==norm(original);});
-      var hints=catalogueAliases(results.filter(function(r){return isOn(r.site.id,r.site.initial);}),card);
+      var aliases=cardMeta.labels.filter(function(t){return norm(t)!==norm(name)&&norm(t)!==norm(original);});
+      var hints=catalogueAliases(results.filter(function(r){return isOn(r.site.id,r.site.initial);}),card,cardMeta);
       if(aliases.length||hints.length)rows.push(entry('Альтернативні назви',hints.length?'Назви з картки Lampa та каталогів':'Інші назви з картки Lampa',function(){
         var titles=hints.map(function(h){return entry(h.title,'Варіант назви · '+h.source+' · перевірити збіги',function(){q=h.title;search();});});
         menu('Назви фільму або серіалу',titles.concat(aliases.map(function(t){return entry(t,'Шукати за цією назвою',function(){q=t;search();});})),show);
@@ -2878,6 +2906,7 @@
     // The search can outlive the first result. Keep its requests independent of the
     // foreground player, and never change focus or reopen a view after cancellation.
     function search(refresh){
+      cardMeta=titleMeta(card);
       sourcesChanged=false;searchInterrupted=false;
       recentPage=null;confirmedPage=null;failedPlayers={};
       if(view){
@@ -2930,7 +2959,7 @@
       function include(r){
         if(seen[r.href])return;
         seen[r.href]=true;
-        r.score=rank(r,q,card);
+        r.score=rank(r,q,card,cardMeta);
         results.push(r);
       }
       busy('Пошук · '+q,backToCard,function(request,finish){
@@ -2993,7 +3022,7 @@
           }
           if(title===name){
             add(original);
-            titleSet(card).forEach(add);
+            cardMeta.labels.forEach(add);
           }
           // Bound the number of background requests on low-memory devices.
           queries=queries.slice(0,3);
@@ -3020,7 +3049,7 @@
             if(s.id==='ku')return lookupRecent(request,refresh!==false,complete);
             if((view||s.id!=='uf')&&lookupShortSeries(s,card,title,target,request,complete))return;
             function exact(row){
-              return trusted(row,card)&&(!cardYear||row.year===cardYear||idMatch(row,card)>0);
+              return trusted(row,card,cardMeta)&&(!cardYear||row.year===cardYear||idMatch(row,card)>0);
             }
             function collect(index){
               if(closed||!isOn(s.id,s.initial))return complete(s,'Вимкнено',all,allCached);
@@ -3053,7 +3082,7 @@
                 }
                 if(!err&&!checked&&view&&enabledCount>1&&s.id==='uf'&&d===s.domain&&isSeries(card)){
                   var serial=all.filter(function(row){
-                    return /^https:\/\/uafix\.net\/serials\/[a-z0-9-]+\/$/.test(row.href)&&trusted(row,card)&&!row.season&&!row.range&&!row.total;
+                    return /^https:\/\/uafix\.net\/serials\/[a-z0-9-]+\/$/.test(row.href)&&trusted(row,card,cardMeta)&&!row.season&&!row.range&&!row.total;
                   });
                   if(serial.length===1){
                     checked=true;
@@ -3081,7 +3110,7 @@
                 if(!err&&!checked&&(s.id==='us'||s.id==='kt')&&d===s.domain&&cardYear&&!isSeries(card)&&!all.some(exact)){
                   var pending=all.filter(function(row){
                     if(row.announcement||conflict(row,card)||!/^\/(?:[a-z0-9-]+\/){0,3}\d{1,12}-[a-z0-9_-]+\.html$/i.test(row.href.slice(8+d.length)))return false;
-                    return (!row.year&&named(row,card))||numberedTitle(row,card);
+                    return (!row.year&&named(row,card,cardMeta))||numberedTitle(row,card);
                   });
                   if(pending.length===1){
                     checked=true;
@@ -3101,7 +3130,7 @@
                     if(conflict(row,card)||!/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(row.href))return false;
                     // A part number in the catalogue title is a candidate, not proof.
                     // Keep the single-card verification budget and respect edited queries.
-                    return (!row.year&&trusted(row,card)&&named(row,card)&&named(row,{title:q}))||
+                    return (!row.year&&trusted(row,card,cardMeta)&&named(row,card,cardMeta)&&named(row,{title:q}))||
                       (numberedTitle(row,card)&&card.original_title&&(norm(q)===norm(name)||norm(q)===norm(original)));
                   });
                   if(films.length===1){
@@ -3136,7 +3165,7 @@
                 if(!err&&!checked&&s.id==='ua'&&d===s.domain&&cardYear&&!isSeries(card)&&
                     /^tt\d{5,12}$/.test(imdb)&&!all.some(exact)){
                   var candidates=all.filter(function(row){
-                    return row.kind==='series'&&row.year===cardYear&&idMatch(row,card)>=0&&named(row,card);
+                    return row.kind==='series'&&row.year===cardYear&&idMatch(row,card)>=0&&named(row,card,cardMeta);
                   });
                   if(candidates.length===1){
                     checked=true;
@@ -3165,12 +3194,12 @@
     // Only suggest the same film. Never silently substitute a series, a remake or a disabled source.
     function sameFilm(r){
       var y=year(card.release_date||card.year||r.year);
-      if(!y||!trusted(r,card)||r.season||r.range||card.original_name||card.first_air_date||card.seasons||card.media_type==='tv')return [];
+      if(!y||!trusted(r,card,cardMeta)||r.season||r.range||card.original_name||card.first_air_date||card.seasons||card.media_type==='tv')return [];
       if(r.year&&r.year!==y)return [];
       var title=norm(r.label.split(/\s+\/\s+/)[0]);
       if(!title||(title!==norm(name)&&title!==norm(original)))return [];
       var filtered=results.filter(function(v){
-        return !v.announcement && trusted(v,card) && v.site.id!==r.site.id && v.year===y && !v.season && !v.range &&
+        return !v.announcement && trusted(v,card,cardMeta) && v.site.id!==r.site.id && v.year===y && !v.season && !v.range &&
           isOn(v.site.id,v.site.initial) && norm(v.label.split(/\s+\/\s+/)[0])===title &&
           !/\/(serialy|serials|tv-series|series|multserialy)\//i.test(v.href);
       });
@@ -3796,7 +3825,7 @@
     add({name:prefix+'lite_height',type:'select',values:{'720':'До 720p','1080':'До 1080p'},default:'1080'},'Lite · бажана якість','Вибирає найкращу явно доступну якість у цих межах. Якщо варіантів немає, збережено оригінальний потік. Не є жорстким обмеженням плеєра.');
     add({name:prefix+'quiet_playback',type:'trigger',default:true},'Зупиняти фоновий пошук при перегляді','Не запускати нові фонові запити й підготовку серій після запуску відео. Пошук можна продовжити вручну.');
     add({name:prefix+'no_motion',type:'trigger',default:true},'Вимкнути анімації карток','Без анімацій і збільшення карток при фокусі. Білу рамку збережено.');
-    add({name:prefix+'holiday_motion',type:'trigger',default:true},'Анімована новорічна іконка','Сніг і м’яке мерехтіння зірки. У Lite-режимі іконка завжди статична.');
+    add({name:prefix+'holiday_motion',type:'trigger',default:inBrowser()},'Анімована новорічна іконка','Сніг і м’яке мерехтіння зірки. На Android типово вимкнено; у Lite завжди статична.');
     add({name:prefix+'prepare',type:'trigger',default:true},'Готувати наступну серію UAFlix','Діє лише коли зупинку фонового пошуку вимкнено. Відео завантажується після вибору.');
     add({name:prefix+'web_player',type:'trigger',default:false},'Дозволити вбудований плеєр сайту','Вимкнено типово. У цьому режимі доступні лише штатний плеєр Lampa та вибір іншого джерела.');
     add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Вимкни для швидкого старту в автоматичній якості.');
@@ -3815,20 +3844,23 @@
     if(started)return;
     $=w.jQuery||w.$;
     if(!$)return;
-    started=true;
-    $('<style id="svitlo-holiday-style"></style>').text(holidayStyle).appendTo('head');
+    function style(id,css){
+      var el=$('#'+id);
+      if(!el.length)el=$('<style></style>').attr('id',id).appendTo('head');
+      el.text(css);
+    }
+    style('svitlo-holiday-style',holidayStyle);
     syncHolidayMotion();
-    var storageBus=Lampa.Storage&&Lampa.Storage.listener;
-    if(storageBus&&typeof storageBus.follow==='function')storageBus.follow('change',function(e){
-      if(e&&(e.name===prefix+'lite_mode'||e.name===prefix+'holiday_motion'))syncHolidayMotion();
-    });
     // Source choices belong to this channel. Defaults are applied by isOn, never copied at boot.
     var supportsScreen=!!(Lampa.Component && Lampa.Component.add && Lampa.Activity && Lampa.Activity.push);
     if(supportsScreen){
-      $('<style></style>').text(screenStyle).appendTo('head');
-      Lampa.Component.add('svitlo_beta_play',Screen);
+      try{
+        style('svitlo-beta-screen-style',screenStyle);
+        Lampa.Component.add('svitlo_beta_play',Screen);
+      }catch(ignore){supportsScreen=false;}
     }
     Lampa.Listener.follow('full',function(e){
+      if(!started||w.svitloUaBetaBootOwner!==bootOwner)return;
       if(!e || (e.type!=='complite' && e.type!=='complete') || !e.data || !e.data.movie)return;
       syncHolidayMotion();
       var a=e.object && e.object.activity, root=a && a.render ? $(a.render()):$(document);
@@ -3857,13 +3889,55 @@
       else root.find('.buttons--container, .full-start-new__buttons, .full-start__buttons').first().append(btn);
       if((Lampa.Controller.enabled()||{}).name==='full_start')Lampa.Controller.toggle('full_start');
     });
-    settings();
+    started=true;
+    // Optional subscriptions and settings must not disable an installed button.
+    try{
+      var storageBus=Lampa.Storage&&Lampa.Storage.listener;
+      if(storageBus&&typeof storageBus.follow==='function')storageBus.follow('change',function(e){
+        if(started&&w.svitloUaBetaBootOwner===bootOwner&&e&&(e.name===prefix+'lite_mode'||e.name===prefix+'holiday_motion'))syncHolidayMotion();
+      });
+    }catch(ignore){}
+    try{settings();}catch(ignore){bootNotice('Не всі налаштування Світло UA β доступні у цій збірці Lampa');}
+  }
+  function bootNotice(message){
+    try{if(Lampa&&Lampa.Noty&&Lampa.Noty.show)Lampa.Noty.show(message);}catch(ignore){}
+  }
+  function releaseBoot(){
+    clearTimeout(bootTimer);bootTimer=null;
+    if(w.svitloUaBetaBootOwner===bootOwner){
+      w.svitloUaBetaBoot=false;
+      w.svitloUaBetaBootOwner=null;
+      w.svitloUaBetaBuild='';
+    }
   }
   function boot() {
+    if(started||w.svitloUaBetaBootOwner!==bootOwner)return;
+    clearTimeout(bootTimer);bootTimer=null;
     Lampa=w.Lampa;
-    if(!Lampa || !Lampa.Listener || !(w.jQuery||w.$)) {if(++tries<120)setTimeout(boot,250);return;}
-    if(w.appready)start();
-    else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
+    var listener=Lampa&&Lampa.Listener;
+    try{
+      if(listener&&typeof listener.follow==='function'&&readyListener!==listener&&!w.appready){
+        readyListener=listener;readySeen=false;
+        listener.follow('app',function(e){
+          if(e&&e.type==='ready'&&w.svitloUaBetaBootOwner===bootOwner&&w.Lampa&&w.Lampa.Listener===listener){
+            readySeen=true;boot();
+          }
+        });
+      }
+      var ready=listener&&typeof listener.follow==='function'&&Lampa.Storage&&
+        typeof Lampa.Storage.get==='function'&&Lampa.Controller&&
+        typeof Lampa.Controller.enabled==='function'&&typeof (w.jQuery||w.$)==='function';
+      if(ready&&(w.appready||readySeen)){start();if(started)return;}
+    }catch(ignore){
+      // A full-listener that was partially registered stays inert until a
+      // successful start. Never let a failed install lock the next load.
+      releaseBoot();
+      bootNotice('Світло UA β не вдалося ініціалізувати. Перезапусти застосунок або повторно завантаж плагін.');
+      return;
+    }
+    if(++tries<120){bootTimer=setTimeout(boot,250);return;}
+    releaseBoot();
+    bootNotice('Світло UA β: Lampa не завершила ініціалізацію. Повторно завантаж плагін після запуску.');
   }
   boot();
 })(window);

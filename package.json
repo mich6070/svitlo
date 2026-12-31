@@ -6,7 +6,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node scripts/test-pages.cjs && node scripts/test-beta.cjs && node scripts/test-search.cjs && node scripts/test-series.cjs && node scripts/test-sources.cjs && node scripts/test-film.cjs && node scripts/test-speed.cjs && node scripts/test-movie.cjs && node scripts/test-native.cjs && node scripts/test-ranking.cjs && node scripts/test-lite.cjs && node scripts/test-health.cjs && node scripts/test-holiday.cjs && node scripts/test-film-layout.cjs && node scripts/test-collection.cjs"
+    "test": "npm run check:syntax && node scripts/test-hardening.cjs && node scripts/test-pages.cjs && node scripts/test-beta.cjs && node scripts/test-search.cjs && node scripts/test-series.cjs && node scripts/test-sources.cjs && node scripts/test-film.cjs && node scripts/test-speed.cjs && node scripts/test-movie.cjs && node scripts/test-native.cjs && node scripts/test-ranking.cjs && node scripts/test-lite.cjs && node scripts/test-health.cjs && node scripts/test-holiday.cjs && node scripts/test-film-layout.cjs && node scripts/test-collection.cjs",
+    "check:syntax": "node scripts/check-syntax.cjs"
   },
   "devDependencies": {
     "acorn": "8.19.2",
