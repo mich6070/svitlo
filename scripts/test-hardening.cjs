@@ -19,7 +19,7 @@ function fixture(){
     for(let i=0;timers.size&&i<150;i++){const [id,cb]=timers.entries().next().value;timers.delete(id);cb();}
     assert.equal(timers.size,0);
   }
-  function emit(type,event){for(const fn of listeners[type]||[])fn(event);}
+  function emit(type,event){for(const fn of [...(listeners[type]||[])])fn(event);}
   function full(){emit('full',{type:'complete',data:{movie:{title:'Тест'}},object:{activity:{render:()=>$('main')}}});}
   return {w,$,Lampa,prefs,listeners,notices,timers,flush,emit,full,close:()=>w.close()};
 }
@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -232,5 +232,134 @@ check('catalogue hints keep deduplication and strict trust unchanged',()=>{
       f.w.eval(expose(old));const previous=f.w.audit.catalogueAliases(rows,card,f.w.audit.titleMeta(card));
       assert.equal(JSON.stringify(actual),JSON.stringify(previous));
     }
+  }finally{f.close();}
+});
+
+// The real Lampa Subscribe API removes exact callback references and sends
+// events over a snapshot. The original fixture above also covers old buses
+// with follow() only.
+function removableBus(target={}){
+  return {
+    entries:target,
+    follow(type,fn){(target[type]??=[]).push(fn);},
+    remove(type,fn){const list=target[type]||[],i=list.indexOf(fn);if(i>=0)list.splice(i,1);},
+    send(type,e){for(const fn of [...(target[type]||[])])fn(e);},
+    count(type){return (target[type]||[]).length;}
+  };
+}
+check('readiness subscription removed on repeated timeout and success',()=>{
+  const f=fixture();
+  try{
+    const bus=removableBus(f.listeners);f.Lampa.Listener=bus;
+    f.w.appready=false;
+    for(let i=0;i<3;i++){
+      f.w.eval(beta);assert.equal(bus.count('app'),1);
+      f.flush();assert.equal(bus.count('app'),0);assert.equal(f.w.svitloUaBetaBoot,false);
+    }
+    f.w.eval(beta);bus.send('app',{type:'ready'});
+    assert.equal(bus.count('app'),0);assert.equal(bus.count('full'),1);assert.equal(f.timers.size,0);
+    f.w.eval(beta);f.full();assert.equal(bus.count('full'),1);assert.equal(f.$('.view--svitlo-beta').length,1);
+  }finally{f.close();}
+});
+check('readiness moves between replaced event buses',()=>{
+  const f=fixture();
+  try{
+    const oldBus=removableBus(),newBus=removableBus(f.listeners);
+    f.w.appready=false;f.Lampa.Listener=oldBus;f.w.eval(beta);
+    const stale=oldBus.entries.app[0];
+    f.Lampa.Listener=newBus;
+    const [id,cb]=f.timers.entries().next().value;f.timers.delete(id);cb();
+    assert.equal(oldBus.count('app'),0);assert.equal(newBus.count('app'),1);
+    stale({type:'ready'});assert.equal(newBus.count('full'),0);
+    newBus.send('app',{type:'ready'});assert.equal(newBus.count('app'),0);
+    assert.equal(newBus.count('full'),1);f.full();assert.equal(f.$('.view--svitlo-beta').length,1);
+  }finally{f.close();}
+});
+check('partial full and optional storage subscriptions removed after errors',()=>{
+  const f=fixture();
+  try{
+    const bus=removableBus(f.listeners),follow=bus.follow;
+    f.Lampa.Listener=bus;
+    bus.follow=(type,fn)=>{follow(type,fn);if(type==='full')throw Error('fixture');};
+    for(let i=0;i<3;i++){
+      f.w.eval(beta);assert.equal(f.w.svitloUaBetaBoot,false);assert.equal(bus.count('full'),0);
+    }
+    bus.follow=follow;
+    const storage=removableBus(),add=storage.follow;
+    storage.follow=(type,fn)=>{add(type,fn);throw Error('fixture');};
+    f.Lampa.Storage.listener=storage;
+    f.w.eval(beta);f.full();
+    assert.equal(bus.count('full'),1);assert.equal(storage.count('change'),0);
+    assert.equal(f.$('.view--svitlo-beta').length,1);assert.equal(f.w.svitloUaBetaBoot,true);
+  }finally{f.close();}
+});
+check('successful storage subscription remains singular across duplicate loads',()=>{
+  const f=fixture();
+  try{
+    const bus=removableBus(f.listeners),storage=removableBus();
+    f.Lampa.Listener=bus;f.Lampa.Storage.listener=storage;
+    f.w.eval(beta);f.w.eval(beta);f.full();
+    assert.equal(bus.count('full'),1);assert.equal(storage.count('change'),1);
+    f.prefs.svitlo_beta_holiday_motion=true;f.prefs.svitlo_beta_lite_mode=true;
+    storage.send('change',{name:'svitlo_beta_lite_mode'});
+    assert(!f.$('html').hasClass('sv-holiday-animate'));
+  }finally{f.close();}
+});
+check('cleanup exception cannot strand pending requests',()=>{
+  const f=fixture();
+  try{
+    f.w.AndroidJS={httpReq(){}};
+    const cancelled=[],late=[];
+    f.Lampa.Reguest=function(){
+      this.timeout=()=>{};
+      this.clear=()=>cancelled.push(this);
+      this.native=(u,ok)=>late.push(ok);
+    };
+    f.Lampa.Select={show(){},hide(){},opened:()=>true};
+    f.w.eval(expose(beta));
+    let cleanups=0,callbacks=0;
+    const stop=f.w.audit.busy('Test',()=>{},(request,finish,cleanup)=>{
+      cleanup(()=>{throw Error('fixture');});
+      cleanup(()=>cleanups++);
+      for(let i=0;i<2;i++)request('https://example.org/'+i,'',()=>callbacks++);
+    });
+    stop();stop();for(const ok of late)ok('<p>late</p>');
+    assert.equal(cancelled.length,2);assert.equal(cleanups,1);assert.equal(callbacks,0);assert.equal(f.timers.size,0);
+  }finally{f.close();}
+});
+check('dropping a pending next item releases waiter before cancellation',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));let calls=0;
+    const slot={waiter:()=>assert.fail('stale waiter'),busyStop:()=>{
+      calls++;assert.equal(slot.waiter,null);assert.equal(view.upcoming,null);
+    }},view={upcoming:slot};
+    f.w.audit.dropNext(view);f.w.audit.dropNext(view);
+    assert.equal(calls,1);assert.equal(slot.waiter,null);
+  }finally{f.close();}
+});
+check('catalogue cache remains bounded by entry count, estimated units and TTL',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites[0];
+    let now=1000;f.w.Date.now=()=>now;
+    const row={site,href:'https://uaserials.my/1-fixture.html',label:'Тест',alt:'Test',year:'2023',ids:{imdb:'tt1234567',tmdb:'123'}};
+    a.cachedRows('normal',[row],100);
+    const first=a.cachedRows('normal');assert.equal(first[0].ids.imdb,row.ids.imdb);
+    first[0].ids.imdb='tt7654321';assert.equal(a.cachedRows('normal')[0].ids.imdb,row.ids.imdb);
+    a.cachedRows('bad',[{...row,ids:{imdb:{unexpected:'object'}}}]);
+    assert.equal(a.cachedRows('bad'),null);
+    a.cachedRows('huge',[{...row,ids:{imdb:'x'.repeat(500001)}}]);
+    assert.equal(a.cachedRows('huge'),null);assert(a.cachedRows('normal'));
+    now+=101;assert.equal(a.cachedRows('normal'),null);
+    for(let i=0;i<42;i++)a.cachedRows('row'+i,[row]);
+    assert.equal(a.cacheSlots().length,40);assert.equal(a.cachedRows('row0'),null);
+    f.prefs.svitlo_beta_lite_mode=true;assert(a.cachedRows('row41'));
+    assert.equal(a.cacheSlots().length,16);
+    const large=Array.from({length:24},()=>({...row,ids:{imdb:'x'.repeat(5000)}}));
+    a.cachedRows('large1',large);a.cachedRows('large2',large);
+    assert.equal(a.cachedRows('large1'),null);assert(a.cachedRows('large2'));
+    assert(a.cacheSlots().reduce((sum,s)=>sum+s.units,0)<=192000);
+    assert(a.cacheSlots().length<=16);
   }finally{f.close();}
 });
