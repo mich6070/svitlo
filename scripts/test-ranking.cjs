@@ -424,3 +424,62 @@ for(const mode of ['web','android'])for(const tv of [false,true])for(const kind 
   try{multilingualCatalogue(mode,kind,tv);console.log('PASS',mode,tv?'series':'movie','multilingual',kind);}
   catch(e){console.error('FAIL',mode,tv?'series':'movie','multilingual',kind,e);process.exitCode=1;}
 }
+
+// A localized alias from a catalogue is a search hint, never an identity
+// assertion. A known Ukrainian metadata alias outranks an English working title.
+function localizedPriority(mode,tv){
+  const original='Test speed',alias='Тестовий переклад',queries=[];
+  const a=newApp(mode,tv?'tvAliasPriority':'movieAliasPriority',o=>{
+    assert(o.q,'metadata-only check');queries.push(o.q);
+    o.ok(o.q===alias?result('short-img',9,alias,'2023','data-availability="announcement"'):'<p>Немає збігів</p>');
+    return true;
+  },Object.assign(tv?{name:title,original_name:original}:{title,original_title:original},
+    {alternative_titles:{results:[{title:'Working title',iso_3166_1:'US'},{title:alias,iso_3166_1:'UA'}]}}));
+  try{
+    a.open();assert.deepEqual(queries,[title,original,alias]);assert.equal(a.played.length,0);
+  }finally{a.close();}
+}
+function catalogueHint(mode,scenario){
+  const alias='Тестовий дубль',original='Test speed',queries=[];
+  const a=newApp(mode,'tvHint',o=>{
+    if(o.q){
+      queries.push(o.q);
+      if(o.q===alias){
+        o.ok(result('short-img',2,alias,'2023'));return true;
+      }
+      const meta=scenario==='wrongYear'?'1999':scenario==='noYear'?'':'2023';
+      const attr=scenario==='wrongId'?'data-tmdb-id="999"':'';
+      const label=title+' / '+alias+' / режисерська версія / https://example.org';
+      o.ok(result('short-img',1,label,meta,attr));return true;
+    }
+    assert.equal(o.path,'/1-demo.html','a search hint alone must not qualify for automatic playback');
+    o.fail(404);return true;
+  },{name:title,original_name:original});
+  try{
+    a.open();
+    a.enter('.sv-source');
+    const item=a.menu.items.find(x=>x.title==='Альтернативні назви');
+    const good=scenario==='valid';
+    assert.equal(!!item,good);
+    if(good){
+      a.menu.onSelect(item);
+      assert.deepEqual(Array.from(a.menu.items,x=>x.title),[alias]);
+      assert.match(a.menu.items[0].subtitle,/UASerials/);
+      a.menu.onSelect(a.menu.items[0]);
+      assert.equal(queries.at(-1),alias);
+      assert(!a.calls.some(o=>o.path==='/2-demo.html'));
+      assert.match(a.$('.sv-note').text(),/Немає точного збігу/);
+      assert.equal(a.played.length,0);
+    }
+  }finally{a.close();}
+}
+for(const mode of ['web','android']){
+  for(const tv of [true,false]){
+    try{localizedPriority(mode,tv);console.log('PASS',mode,'localized alias priority',tv);}
+    catch(e){console.error('FAIL',mode,'localized alias priority',tv,e);process.exitCode=1;}
+  }
+  for(const scenario of ['valid','wrongYear','wrongId','noYear']){
+    try{catalogueHint(mode,scenario);console.log('PASS',mode,'catalogue hint',scenario);}
+    catch(e){console.error('FAIL',mode,'catalogue hint',scenario,e);process.exitCode=1;}
+  }
+}

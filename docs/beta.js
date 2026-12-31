@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.22 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.23 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.22';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.23';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -324,7 +324,7 @@
   }
   // Use the alternatives already supplied by Lampa. No extra TMDB credentials.
   function titleSet(card){
-    var list=[],known={},preferred=[],rest=[];
+    var list=[],known={},local=[],preferred=[],rest=[];
     function add(v,alias){
       if(typeof v!=='string')return;
       var label=clean(v),key=norm(label);
@@ -342,11 +342,12 @@
         if(!row)return;
         var title=typeof row==='string'?row:row.title||row.name;
         if(!title)return;
-        if(/^(UA|US|GB|CA|AU)$/i.test(row.iso_3166_1||'')||/[іїєґ]/i.test(title))preferred.push(title);
+        if(/^UA$/i.test(row.iso_3166_1||'')||/[іїєґ]/i.test(title))local.push(title);
+        else if(/^(US|GB|CA|AU)$/i.test(row.iso_3166_1||''))preferred.push(title);
         else rest.push(title);
       });
     });
-    preferred.concat(rest).forEach(function(v){add(v,true);});
+    local.concat(preferred,rest).forEach(function(v){add(v,true);});
     return list;
   }
   function titleKeys(value){
@@ -362,6 +363,28 @@
         return titleKeys(t).some(function(k){return k&&keys.indexOf(k)!==-1;});
       });
     });
+  }
+  // Catalogue labels can be useful search hints, but are not proof of identity.
+  // Only suggest localized alternatives from an independently matched row with
+  // a matching year or explicit ID. Never add them to trusted titleSet(card).
+  function catalogueAliases(rows,card){
+    var known=titleSet(card).map(norm),seen={},out=[],cy=year(card.release_date||card.first_air_date||card.year);
+    rows.forEach(function(r){
+      if(r.guide||r.indexed||r.announcement||!trusted(r,card)||(!(cy&&r.year===cy)&&idMatch(r,card)!==1))return;
+      [r.label,r.alt].forEach(function(v){
+        String(v||'').split(/\s+\/\s+|•/).forEach(function(part){
+          var label=clean(part),key=matchTitle(label);
+          if(!key||label.length>100||label.length<3||
+            !/[а-яіїєґ]/i.test(label)||/https?:|[<>]|\bwww\.|[\/\\]|(?:дивитись|дивитися|онлайн|режисерськ|режиссерск|розширена версія|сезон|серія)/i.test(label)||
+            known.indexOf(key)!==-1||seen[':'+key])return;
+          // Match normalization must not be weaker for a search hint.
+          if(known.some(function(k){return titleKeys(label).indexOf(k)!==-1;}))return;
+          seen[':'+key]=true;
+          if(out.length<6)out.push({title:label,source:r.site.name});
+        });
+      });
+    });
+    return out;
   }
   function seasonNumbers(row){
     var numbers={},pair=/^(\d{1,3})\s*[-–—]\s*(\d{1,3})$/.exec(row.range||'');
@@ -2834,8 +2857,10 @@
       if(isOn(fm.id,true)&&host(fm))rows.push(entry('Filmix · пошук',filmixCatalogueIssue()?'Каталог недоступний · '+filmixCatalogueIssue():filmixTitle()+' · за запитом',filmixLookup));
       if(isOn('ku',true)&&host(ku)===ku.domain)rows.push(entry('KinoUkr · новинки','Перевірити назву в останніх надходженнях',recent));
       var aliases=titleSet(card).filter(function(t){return norm(t)!==norm(name)&&norm(t)!==norm(original);});
-      if(aliases.length)rows.push(entry('Альтернативні назви','Інші назви з картки Lampa',function(){
-        menu('Назви фільму або серіалу',aliases.map(function(t){return entry(t,'Шукати за цією назвою',function(){q=t;search();});}),show);
+      var hints=catalogueAliases(results.filter(function(r){return isOn(r.site.id,r.site.initial);}),card);
+      if(aliases.length||hints.length)rows.push(entry('Альтернативні назви',hints.length?'Назви з картки Lampa та каталогів':'Інші назви з картки Lampa',function(){
+        var titles=hints.map(function(h){return entry(h.title,'Варіант назви · '+h.source+' · перевірити збіги',function(){q=h.title;search();});});
+        menu('Назви фільму або серіалу',titles.concat(aliases.map(function(t){return entry(t,'Шукати за цією назвою',function(){q=t;search();});})),show);
       }));
       if(original && norm(q)!==norm(original))rows.push(entry('Шукати за оригіналом',original,function(){q=original;search();}));
       if(q!==name)rows.push(entry('Шукати за назвою картки',name,function(){q=name;search();}));
