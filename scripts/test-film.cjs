@@ -80,7 +80,7 @@ function run(mode,scenario){
         const item='<a class="movie-title" href="https://uakino.eu'+link+'">'+title+'</a>'+
           '<div class="movie-desc"><a href="/xfsearch/year/'+year+'/">'+year+'</a></div>';
         const html='<div id="dle-content">'+old+(scenario==='onlyOld'?'':item)+'</div>';
-        if(scenario==='late'||scenario==='quickSearch'){late=()=>ok(html);return;}
+        if((scenario==='late'||scenario==='quickSearch')&&q===title){late=()=>ok(html);return;}
         return ok(html);
       }
       if(route===euPage){

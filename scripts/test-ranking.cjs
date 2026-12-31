@@ -381,3 +381,46 @@ for(const mode of ['web','android'])for(const kind of ['mixed','seriesUnknown','
   try{diagnosticRows(mode,kind);console.log('PASS',mode,'catalogue diagnostic',kind);}
   catch(e){console.error('FAIL',mode,'catalogue diagnostic',kind,e);process.exitCode=1;}
 }
+
+// Multilingual catalogue matching, with no player requests or real titles.
+function multilingualCatalogue(mode,kind,tv){
+  const source='uaserials.my',original='Test speed',alias='Тестова історія';
+  const same=kind==='same',blocked=kind==='blocked',verified=kind==='verified',
+    alternate=kind==='alternate',originalError=kind==='originalError';
+  const card=tv?{name:title,original_name:same?title:original,first_air_date:'2023'}:
+    {title,original_title:same?title:original,release_date:'2023'};
+  card.alternative_titles={results:[{title:alias,iso_3166_1:'UA'}]};
+  const requests=[],marker='data-availability="announcement"';
+  const make=(n,label,attrs='')=>result('short-img',n,label,'2023',marker+' '+attrs);
+  const a=newApp(mode,tv?'tvMultilingual':'movieMultilingual',o=>{
+    assert.equal(o.host,source);
+    assert(o.q,'catalogue test must not issue media or player requests');
+    requests.push(o.q);
+    if(blocked){o.fail(403);return true;}
+    if(o.q===title){
+      o.ok(alternate?'<p>Немає збігів</p>':make(1,title,verified?'data-tmdb-id="553133"':''));
+    }else if(o.q===original){
+      if(originalError)o.fail(403);
+      else o.ok(alternate?'<p>Немає збігів</p>':make(1,original)+make(2,original));
+    }else if(o.q===alias)o.ok(make(3,alias));
+    else assert.fail('unexpected query '+o.q);
+    return true;
+  },card);
+  try{
+    if(kind==='lite')a.prefs.svitlo_beta_lite_mode=true;
+    a.open();
+    assert.deepEqual(requests,blocked||verified||same?[title]:alternate?[title,original,alias]:[title,original]);
+    assert.equal(a.played.length,0);
+    a.enter('.sv-opts');a.pick('Джерела й діагностика');
+    const diag=a.menu.items.find(x=>x.title.includes('UASerials'));
+    assert(diag);
+    assert.match(diag.subtitle,new RegExp('Назви \\('+requests.length+'\\)'));
+    if(requests.length>=2)assert(diag.subtitle.includes(original));
+    if(blocked||originalError)assert.match(diag.subtitle,/HTTP 403/);
+    if(['both','lite'].includes(kind))assert.match(diag.subtitle,/Точних збігів 2 з 2/);
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const tv of [false,true])for(const kind of ['both','verified','same','blocked','originalError','alternate','lite']){
+  try{multilingualCatalogue(mode,kind,tv);console.log('PASS',mode,tv?'series':'movie','multilingual',kind);}
+  catch(e){console.error('FAIL',mode,tv?'series':'movie','multilingual',kind,e);process.exitCode=1;}
+}

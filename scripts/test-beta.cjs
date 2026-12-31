@@ -71,7 +71,7 @@ async function test(web,scenario){
       const part=h===first?'card-link__style':'short-img';
       const attrs=scenario==='wrongId'?'data-tmdb-id="1234"':scenario==='wrongImdb'?'data-imdb-id="tt7654321"':scenario==='rightId'?'data-imdb-id="tt1234567"':'';
       const html='<a '+attrs+' class="'+part+'" href="/'+(series?'serialy':'filmy')+'/111-test.html">'+label+'</a><span>'+y+'</span>';
-      if(['slow','back','cancel','late'].includes(scenario)&&h===(scenario==='slow'?first:second)){
+      if(['slow','back','cancel','late'].includes(scenario)&&h===(scenario==='slow'?first:second)&&q===card.title){
         late=()=>ok(html);return;
       }
       return ok(html);
@@ -231,9 +231,9 @@ async function test(web,scenario){
       $('.sv-source').trigger('hover:enter');
       assert.equal(menu.items.some(r=>r.subtitle.includes('UAFilm')&&r.title===card.title),scenario==='uaExtra');
     }else if(scenario==='ukShape'){
-      assert.equal(count('uakino.best'),2);assert($('.sv-source').text().includes('UAKino'));
+      assert.equal(count('uakino.best'),3);assert($('.sv-source').text().includes('UAKino'));
     }else if(scenario.startsWith('cache')){
-      assert.equal(count(second,true),1);
+      assert.equal(count(second,true),2);
       keys.back();
       if(scenario==='cacheExpired'){const then=w.Date.now();w.Date.now=()=>then+601000;}
       if(scenario==='cacheDisabled')prefs.svitlo_beta_us='false';
@@ -242,15 +242,15 @@ async function test(web,scenario){
       if(scenario==='cacheYear'){
         assert.equal(count('hdvbua.pro'),1);assert.equal($('.sv-tile').length,0);
       }else if(scenario==='cacheDisabled'){
-        assert.equal(count(second),2);assert.equal(count('hdvbua.pro'),1);
+        assert.equal(count(second),3);assert.equal(count('hdvbua.pro'),1);
       }else{
-        assert.equal(count(second,true),scenario==='cacheExpired'?2:1);
+        assert.equal(count(second,true),scenario==='cacheExpired'?4:2);
         // A catalogue-level 403 is paused across new cards in this session.
-        assert.equal(count(first,true),scenario==='cacheExpired'?2:1);
+        assert.equal(count(first,true),scenario==='cacheFailure'?1:scenario==='cacheExpired'?4:2);
         assert.equal(count('hdvbua.pro'),2);
         if(scenario==='cacheRefresh'){
           $('.sv-source').trigger('hover:enter');pick('Оновити результати');
-          assert.equal(count(second,true),2);assert.equal(count('hdvbua.pro'),3);
+          assert.equal(count(second,true),4);assert.equal(count('hdvbua.pro'),3);
         }
       }
     }else if(ku){

@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.21 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.22 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.21';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.22';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -2574,7 +2574,7 @@
       if(!episodeIndex(card)||!isOn('uf',true)||host(sites[5])!=='uafix.net')return null;
       return {site:sites[5],href:'https://uafix.net/serials/bandi-londona/',year:'2020',label:name,range:'1–3',score:100,indexed:true};
     }
-    var recentPage=null,confirmedPage=null,failedPlayers={},savedEmbed=null,enabledCount=0,waiting=null,remaining=0,history={},progressState={},progressStage={},attempted={},triesAuto=0;
+    var recentPage=null,confirmedPage=null,failedPlayers={},savedEmbed=null,enabledCount=0,waiting=null,remaining=0,history={},progressState={},progressStage={},queryHistory={},attempted={},triesAuto=0;
     function priorFailure(link){
       var key=moviePlayerKey(link);
       return failedPlayers[link]||(key&&failedPlayers['movie:'+key]);
@@ -2753,6 +2753,12 @@
         var paused=enabled&&healthSlot(healthKey(s));
         if(paused)status+=' · Пауза '+Math.max(1,Math.ceil((paused.until-Date.now())/1000))+' с';
         if(code&&!/картка|плеєр|Lampa|Android|HLS|відео|Серія/i.test(status))status=(progressStage[s.id]||'Каталог')+' · '+status;
+        var tried=queryHistory[s.id]||[];
+        if(tried.length){
+          status+=' · Назви ('+tried.length+'): '+tried.map(function(item){
+            return item.title.slice(0,65)+(item.error?' ['+item.error+']':'');
+          }).join(' / ');
+        }
         return entry((enabled?'✓  ':'○  ')+s.name,(address||'Перевір адресу в налаштуваннях')+' · '+status,function(){
           put(s.id,!enabled);sourcesChanged=true;sources();
         });
@@ -2855,7 +2861,7 @@
         if(view.searchStop)view.searchStop();
       }
       results=[];status=[];successful=0;last='';attempted={};triesAuto=0;
-      history={};progressState={};progressStage={};waiting=null;savedEmbed=null;remaining=0;
+      history={};progressState={};progressStage={};queryHistory={};waiting=null;savedEmbed=null;remaining=0;
       var enabled=sites.filter(function(s){return s.id!=='ku'&&isOn(s.id,s.initial);});
       if(isOn('ku_auto',recentFilm(card))&&isOn('ku',true)&&host(ku)===ku.domain&&cardYear&&!isSeries(card)&&(q===name||q===original))enabled.push(ku);
       enabledCount=enabled.length;
@@ -2992,9 +2998,12 @@
               return trusted(row,card)&&(!cardYear||row.year===cardYear||idMatch(row,card)>0);
             }
             function collect(index){
-              if(closed)return;
+              if(closed||!isOn(s.id,s.initial))return complete(s,'Вимкнено',all,allCached);
+              var tried={title:siteQueries[index],error:''};
+              (queryHistory[s.id]||(queryHistory[s.id]=[])).push(tried);
               catalogue(s,siteQueries[index],request,refresh!==false,function(err,items,cached){
                 if(closed)return;
+                tried.error=err?clean(err).slice(0,48):'';
                 if(!cached)allCached=false;
                 items.forEach(function(row){
                   if(visited[row.href])return;
@@ -3003,7 +3012,15 @@
                 });
                 function finishSite(){
                   if(closed)return;
-                  if(!err&&!all.some(exact)&&index+1<siteQueries.length){
+                  // A name/year match is not the same as a confirmed ID.
+                  // Also check the original title in a successful catalogue
+                  // search, unless the identity was already confirmed by ID.
+                  // Do not retry after an HTTP error or query a blocked site.
+                  var originalNext=title===name&&index===0&&original&&
+                    norm(original)!==norm(name)&&siteQueries[index+1]&&
+                    norm(siteQueries[index+1])===norm(original)&&
+                    !all.some(function(row){return exact(row)&&idMatch(row,card)===1;});
+                  if(!err&&index+1<siteQueries.length&&(!all.some(exact)||originalNext)){
                     progressState[s.id]='Альтернативна назва · '+(index+2)+'/'+siteQueries.length;
                     return collect(index+1);
                   }
