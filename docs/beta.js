@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.25 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.26 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.25';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.26';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -13,7 +13,16 @@
     }
     return;
   }
-  var bootOwner={},bootTimer=null,readySeen=false,readyListener=null;
+  var bootOwner={},bootTimer=null,readySeen=false,readyListener=null,readyCallback=null;
+  var fullBus=null,fullCallback=null;
+  function detachListener(bus,type,cb){
+    if(bus&&cb&&typeof bus.remove==='function')try{bus.remove(type,cb);}catch(ignore){}
+  }
+  function clearReadyListener(){
+    var bus=readyListener,cb=readyCallback;
+    readyListener=null;readyCallback=null;
+    detachListener(bus,'app',cb);
+  }
   w.svitloUaBetaBoot = true;
   w.svitloUaBetaBootOwner=bootOwner;
   w.svitloUaBetaBuild = version;
@@ -942,10 +951,12 @@
   function busy(title,back,task,view,owner,instant) {
     var active=true,pending=[],onStop=[],button=entry('Скасувати','Повернутися назад',cancel);
     function stop() {
+      if(!active)return;
       active=false;
       if(view && view.busyStop===stop)view.busyStop=null;
       if(owner && owner.menuStop===stop)owner.menuStop=null;
-      onStop.splice(0).forEach(function(cb){cb();});
+      // A broken cleanup callback must not prevent cancellation of requests.
+      onStop.splice(0).forEach(function(cb){try{cb();}catch(ignore){}});
       pending.forEach(function(x){clearTimeout(x.timer);abort(x.net);});
       pending=[];
     }
@@ -1321,7 +1332,10 @@
   function dropNext(view){
     var slot=view.upcoming;
     view.upcoming=null;
-    if(slot && slot.busyStop)slot.busyStop();
+    if(slot){
+      slot.waiter=null;
+      if(slot.busyStop)slot.busyStop();
+    }
   }
   function episodeRoot(x,sn){
     var m=x&&/^(https:\/\/uafix\.net\/serials\/[a-z0-9-]+\/)season-(\d{1,3})-episode-(\d{1,4})\/$/.exec(x.web);
@@ -1361,8 +1375,9 @@
         var page=episodePage(body,next.web,err);
         finish(function(){
           if(slot.waiter){
-            view.upcoming=null;
-            slot.waiter(page.embed,page.err);
+            var waiter=slot.waiter;
+            slot.waiter=null;view.upcoming=null;
+            waiter(page.embed,page.err);
           }else if(page.embed)slot.embed=page.embed;
           else view.upcoming=null;
         });
@@ -2414,9 +2429,21 @@
     return JSON.stringify([inBrowser(),s.id,host(s),title]);
   }
   function cachedRows(key,value,ttl){
-    var now=Date.now(),copy=function(r){
-      return {site:r.site,ids:r.ids,label:r.label,alt:r.alt,kind:r.kind,href:r.href,year:r.year,season:r.season,range:r.range,total:r.total,height:r.height,audio:r.audio,bad:r.bad,announcement:!!r.announcement};
+    var now=Date.now(),cap=liteMode()?16:40,budget=cap===16?192000:480000,copy=function(r){
+      return {site:r.site,ids:r.ids?{imdb:r.ids.imdb,tmdb:r.ids.tmdb}:r.ids,label:r.label,alt:r.alt,kind:r.kind,href:r.href,year:r.year,season:r.season,range:r.range,total:r.total,height:r.height,audio:r.audio,bad:r.bad,announcement:!!r.announcement};
     };
+    // Budget is an estimate in UTF-16 units, not bytes or a JS heap limit.
+    function scalarUnits(v){
+      return typeof v==='string'?v.length: v==null||typeof v==='number'||typeof v==='boolean'?8:Infinity;
+    }
+    function rowUnits(r){
+      var size=64;
+      Object.keys(r).forEach(function(k){
+        if(k==='site')return;
+        size+=k==='ids'?(r.ids?scalarUnits(r.ids.imdb)+scalarUnits(r.ids.tmdb):8):scalarUnits(r[k]);
+      });
+      return size;
+    }
     var hit=null;
     catalogueCache=catalogueCache.filter(function(slot){
       if(slot.until<=now)return false;
@@ -2426,11 +2453,19 @@
     });
     if(value && value.length){
       var safe=value.filter(function(r){return r.href.length<=320&&!/[?#]/.test(r.href)&&(!r.alt||r.alt.length<256);});
-      if(safe.length===value.length)hit={key:key,until:now+(ttl||600000),rows:safe.map(copy)};
+      if(safe.length===value.length){
+        var rows=safe.map(copy),units=key.length+64;
+        rows.forEach(function(r){units+=rowUnits(r);});
+        if(units<=budget)hit={key:key,until:now+(ttl||600000),rows:rows,units:units};
+      }
     }
-    if(hit)catalogueCache.unshift(hit);
-    var cap=liteMode()?16:40;
-    if(catalogueCache.length>cap)catalogueCache.length=cap;
+    if(hit&&hit.units<=budget)catalogueCache.unshift(hit);
+    else hit=null;
+    var retained=0;
+    catalogueCache=catalogueCache.filter(function(slot,i){
+      if(i>=cap||retained+slot.units>budget)return false;
+      retained+=slot.units;return true;
+    });
     return !value&&hit?hit.rows.map(copy):null;
   }
   function catalogue(s,title,request,refresh,cb,ttl){
@@ -3870,7 +3905,8 @@
         Lampa.Component.add('svitlo_beta_play',Screen);
       }catch(ignore){supportsScreen=false;}
     }
-    Lampa.Listener.follow('full',function(e){
+    fullBus=Lampa.Listener;
+    fullCallback=function(e){
       if(!started||w.svitloUaBetaBootOwner!==bootOwner)return;
       if(!e || (e.type!=='complite' && e.type!=='complete') || !e.data || !e.data.movie)return;
       syncHolidayMotion();
@@ -3899,15 +3935,21 @@
       if(target.length)target.before(btn);
       else root.find('.buttons--container, .full-start-new__buttons, .full-start__buttons').first().append(btn);
       if((Lampa.Controller.enabled()||{}).name==='full_start')Lampa.Controller.toggle('full_start');
-    });
+    };
+    fullBus.follow('full',fullCallback);
     started=true;
+    clearReadyListener();
     // Optional subscriptions and settings must not disable an installed button.
+    var storageBus=null,storageCallback=function(e){
+      if(started&&w.svitloUaBetaBootOwner===bootOwner&&storageCallback&&e&&(e.name===prefix+'lite_mode'||e.name===prefix+'holiday_motion'))syncHolidayMotion();
+    };
     try{
-      var storageBus=Lampa.Storage&&Lampa.Storage.listener;
-      if(storageBus&&typeof storageBus.follow==='function')storageBus.follow('change',function(e){
-        if(started&&w.svitloUaBetaBootOwner===bootOwner&&e&&(e.name===prefix+'lite_mode'||e.name===prefix+'holiday_motion'))syncHolidayMotion();
-      });
-    }catch(ignore){}
+      storageBus=Lampa.Storage&&Lampa.Storage.listener;
+      if(storageBus&&typeof storageBus.follow==='function')storageBus.follow('change',storageCallback);
+    }catch(ignore){
+      detachListener(storageBus,'change',storageCallback);
+      storageCallback=null;
+    }
     try{settings();}catch(ignore){bootNotice('Не всі налаштування Світло UA β доступні у цій збірці Lampa');}
   }
   function bootNotice(message){
@@ -3915,6 +3957,8 @@
   }
   function releaseBoot(){
     clearTimeout(bootTimer);bootTimer=null;
+    clearReadyListener();
+    detachListener(fullBus,'full',fullCallback);fullBus=null;fullCallback=null;
     if(w.svitloUaBetaBootOwner===bootOwner){
       w.svitloUaBetaBoot=false;
       w.svitloUaBetaBootOwner=null;
@@ -3928,20 +3972,22 @@
     var listener=Lampa&&Lampa.Listener;
     try{
       if(listener&&typeof listener.follow==='function'&&readyListener!==listener&&!w.appready){
+        clearReadyListener();
         readyListener=listener;readySeen=false;
-        listener.follow('app',function(e){
-          if(e&&e.type==='ready'&&w.svitloUaBetaBootOwner===bootOwner&&w.Lampa&&w.Lampa.Listener===listener){
+        readyCallback=function onReady(e){
+          if(readyCallback===onReady&&e&&e.type==='ready'&&w.svitloUaBetaBootOwner===bootOwner&&w.Lampa&&w.Lampa.Listener===listener){
             readySeen=true;boot();
           }
-        });
+        };
+        listener.follow('app',readyCallback);
       }
       var ready=listener&&typeof listener.follow==='function'&&Lampa.Storage&&
         typeof Lampa.Storage.get==='function'&&Lampa.Controller&&
         typeof Lampa.Controller.enabled==='function'&&typeof (w.jQuery||w.$)==='function';
       if(ready&&(w.appready||readySeen)){start();if(started)return;}
     }catch(ignore){
-      // A full-listener that was partially registered stays inert until a
-      // successful start. Never let a failed install lock the next load.
+      // Remove a partially registered listener where supported. Ownership
+      // still makes legacy callbacks inert if remove() is unavailable.
       releaseBoot();
       bootNotice('Світло UA β не вдалося ініціалізувати. Перезапусти застосунок або повторно завантаж плагін.');
       return;
