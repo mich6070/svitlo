@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -152,5 +152,85 @@ check('native request rejects invalid target and strips referer secrets',()=>{
     assert.equal(calls[0].headers.Referer,'https://example.net/card');
     assert(!calls[0].headers.Cookie&&!calls[0].headers.Authorization);
     assert.equal(f.timers.size,0);
+  }finally{f.close();}
+});
+
+check('canonical equality isolates known www variants from other hosts and paths',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    for(const site of a.sites){
+      const base='https://'+site.domain,p='/123-demo.html';
+      const plain=base+p,www='https://www.'+site.domain+p;
+      for(const expected of [plain,www]){
+        for(const actual of [plain,www,p])assert(a.sameCanonical(actual,expected,site),actual+' '+expected);
+        for(const actual of [base+'/124-demo.html',base+'/123-DEMO.html',base+p+'/',base+p+'?x=1',base+p+'#other',base+p+'?',base+p+'#',
+          'https://sub.'+site.domain+p,'https://'+site.domain+'.example.org'+p,'https://www.www.'+site.domain+p,
+          'http://'+site.domain+p,'https://user@'+site.domain+p,'https://'+site.domain+':81'+p,'https://127.0.0.1'+p,'']){
+          assert.equal(a.sameCanonical(actual,expected,site),false,actual);
+        }
+      }
+      const other='https://example.org'+p;
+      assert(a.sameCanonical(other,other,site));
+      assert.equal(a.sameCanonical('https://www.example.org'+p,other,site),false);
+      assert.equal(a.sameCanonical(www+'?',plain+'?',site),false);
+    }
+  }finally{f.close();}
+});
+check('film and series canonical variants keep independent identity checks',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites[0],label='Тестова назва',imdb='tt1234567',
+      href='https://uaserials.my/1-demo.html',canonical='https://www.uaserials.my/1-demo.html',
+      row={site,href,label,year:'2023',ids:{imdb}},
+      card={title:label,release_date:'2023',imdb_id:imdb,media_type:'movie'},
+      html=(c,y,id,title)=>'<link rel="canonical" href="'+c+'"><title>'+title+'</title><h1><span itemprop="name">'+label+'</span></h1>'+
+        '<div class="short-header"><a data-text="imdb" href="https://imdb.com/title/'+id+'/"></a></div>'+
+        '<div class="short-list"><a href="/year/'+y+'/">'+y+'</a></div>';
+    assert(a.verifyFilm({...row},html(canonical,'2023',imdb,label+' (2023)'),card));
+    assert(!a.verifyFilm({...row},html(canonical,'2022',imdb,label+' (2022)'),card));
+    assert(!a.verifyFilm({...row},html(canonical,'2023','tt7654321',label+' (2023)'),card));
+    assert(!a.verifyFilm({...row},html(canonical.replace('1-demo','2-demo'),'2023',imdb,label+' (2023)'),card));
+    assert(a.checkSeriesPage({...row,season:1},html(canonical,'2023',imdb,'Серіал '+label+' 1 сезон')));
+    assert(!a.checkSeriesPage({...row,season:1},html(canonical,'2023',imdb,'Серіал '+label+' 2 сезон')));
+    assert(!a.checkSeriesPage({...row,season:1},html(canonical,'2023','tt7654321','Серіал '+label+' 1 сезон')));
+    assert(!a.checkSeriesPage({...row,season:1},html(canonical,'2022',imdb,'Серіал '+label+' 1 сезон')));
+    const uf=a.sites.find(x=>x.id==='uf'),ur={site:uf,href:'https://uafix.net/films/fixture/'};
+    const film=(c,y,n)=>'<link rel="canonical" href="'+c+'"><title>'+n+' ('+y+')</title><h1 id="ftitle">'+n+'</h1>';
+    assert(a.uaFilmCard(ur,film('https://www.uafix.net/films/fixture/','2023',label),card));
+    assert(!a.uaFilmCard(ur,film('https://www.uafix.net/films/fixture/','2022',label),card));
+    assert(!a.uaFilmCard(ur,film('https://www.uafix.net/films/fixture/','2023','Інший фільм'),card));
+    assert(!a.uaFilmCard(ur,film('https://www.uafix.net/films/other/','2023',label),card));
+  }finally{f.close();}
+});
+check('shared catalogue path parser preserves metadata-only Filmix results',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites.find(x=>x.id==='fm'),base='https://filmix.gg/';
+    const links=['/play/123','https://www.filmix.gg/play/456','/films/123-fixture.html'];
+    const rejected=['/play/123?x=1','/play/123#part','/play/123?','/play/123#','/play/0','/play/123/','/films/123-fixture.html?','https://filmix.gg.example.org/play/123','https://user@filmix.gg/play/123'];
+    const body=JSON.stringify({posts:links.concat(rejected).map(link=>({link,title:'Тест',year:'2023'}))});
+    const rows=a.filmixResults(site,base,body);
+    assert.deepEqual(Array.from(rows,x=>x.href),links.map(x=>new URL(x,base).href));
+    for(const suffix of ['?','#','?x=1','#fragment'])assert.equal(a.cardPath(base+'play/123'+suffix),'');
+    if(old){
+      f.w.eval(expose(old));const previous=f.w.audit.filmixResults(f.w.audit.sites.find(x=>x.id==='fm'),base,body);
+      assert.equal(JSON.stringify(rows),JSON.stringify(previous));
+    }
+  }finally{f.close();}
+});
+check('catalogue hints keep deduplication and strict trust unchanged',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites[0];
+    const card={title:'Тестова назва',original_title:'Test title',release_date:'2023',aliases:['Довга Назва','Супергерой']};
+    const rows=['Тестова назва / Супер-герой / Інша назва','Тестова назва / Інша назва','Тестова назва / Хибний рік',
+      'Тестова назва / режисерська версія'].map((label,i)=>({site,label,year:i===2?'2022':'2023',href:'https://uaserials.my/'+i+'-demo.html'}));
+    const actual=a.catalogueAliases(rows,card,a.titleMeta(card));
+    assert.deepEqual(Array.from(actual,x=>x.title),['Інша назва']);
+    if(old){
+      f.w.eval(expose(old));const previous=f.w.audit.catalogueAliases(rows,card,f.w.audit.titleMeta(card));
+      assert.equal(JSON.stringify(actual),JSON.stringify(previous));
+    }
   }finally{f.close();}
 });

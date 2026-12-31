@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.24 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.25 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.24';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.25';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -118,7 +118,17 @@
   }
   function allowed(u,base) {var d=domain(u);return !!d&&d===domain(base);}
   function cardPath(href){
-    try{var u=new w.URL(href);return u.search||u.hash?'':u.pathname;}catch(e){return '';}
+    try{var u=new w.URL(href);return /[?#]/.test(u.href)?'':u.pathname;}catch(e){return '';}
+  }
+  // Accept only the www spelling of a built-in catalogue's exact same path.
+  // Custom domains retain strict canonical equality. Do not follow redirects.
+  function sameCanonical(raw,expected,site){
+    var actual=url(raw,expected);
+    if(!actual||url(expected)!==expected)return false;
+    if(actual===expected)return true;
+    return !!site&&domain(expected)===site.domain&&domain(actual)===site.domain&&
+      actual.replace(/^https:\/\/www\./,'https://')===expected.replace(/^https:\/\/www\./,'https://')&&
+      !!cardPath(expected)&&cardPath(actual)===cardPath(expected);
   }
   function doc(text) {
     // Detached inert fragment: never adopt, append or render remote nodes.
@@ -199,7 +209,7 @@
     posts.slice(0,20).forEach(function(x){
       if(!x)return;
       var link=url(x.link||x.url,base),title=clean(x.title||x.original_name);
-      var path=link.replace(/^https:\/\/[^/]+/i,'');
+      var path=cardPath(link);
       if(!title||!allowed(link,base)||(!filmixPlayPath(path)&&!/^\/(?:[a-z0-9-]+\/){0,3}\d+-[a-z0-9_-]+\.html$/i.test(path))||seen[link])return;
       seen[link]=true;
       list.push(catalogueFacts({site:site,ids:{imdb:x.imdb_id,tmdb:x.tmdb_id},href:link,label:title,year:year(x.year),alt:clean(x.original_name),season:''},clean(x.quality)));
@@ -404,7 +414,8 @@
             !/[а-яіїєґ]/i.test(label)||/https?:|[<>]|\bwww\.|[\/\\]|(?:дивитись|дивитися|онлайн|режисерськ|режиссерск|розширена версія|сезон|серія)/i.test(label)||
             known.indexOf(key)!==-1||seen[':'+key])return;
           // Match normalization must not be weaker for a search hint.
-          if(known.some(function(k){return titleKeys(label).indexOf(k)!==-1;}))return;
+          var keys=titleKeys(label);
+          if(known.some(function(k){return keys.indexOf(k)!==-1;}))return;
           seen[':'+key]=true;
           if(out.length<6)out.push({title:label,source:r.site.name});
         });
@@ -465,7 +476,7 @@
   }
   function verifyFilm(row,html,card){
     var us=row.site.id==='us',root=doc(html),canonical=root.querySelector('link[rel="canonical"]');
-    if(!canonical||url(canonical.getAttribute('href'),row.href)!==row.href)return false;
+    if(!canonical||!sameCanonical(canonical.getAttribute('href'),row.href,row.site))return false;
     var title=txt(root,'title'),heading=txt(root,us?'h1 [itemprop="name"]':'h1');
     var original=txt(root,us?'.short-header .oname':'.foriginal');
     var y=year(txt(root,us?'.short-list a[href*="/year/"]':'.fsubtitle'))||year(title);
@@ -507,7 +518,7 @@
   function checkSeriesPage(r,html){
     var root=doc(html),us=r.site.id==='us';
     var canonical=root.querySelector('link[rel="canonical"]');
-    if(!canonical||url(canonical.getAttribute('href'),r.href)!==r.href)return false;
+    if(!canonical||!sameCanonical(canonical.getAttribute('href'),r.href,r.site))return false;
     var title=txt(root,'title'),subtitle=txt(root,'.fsubtitle');
     if(!/серіал/i.test(title))return false;
     var heading=txt(root,us?'h1 [itemprop="name"]':'h1').replace(/\s+дивит(?:ись|ися)\s+онлайн.*$/i,'');
@@ -1179,7 +1190,7 @@
        !/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(r.href))return null;
     var el=doc(body),canonical=el.querySelector('link[rel="canonical"]');
     var label=txt(el,'h1#ftitle'),alt=txt(el,'.eng-rus'),y=year(txt(el,'title'));
-    if(!canonical||url(canonical.getAttribute('href'),r.href)!==r.href||
+    if(!canonical||!sameCanonical(canonical.getAttribute('href'),r.href,r.site)||
        !label||!y||y!==year(card.release_date||card.year)||!named({label:label,alt:alt},card))return null;
     return el;
   }
