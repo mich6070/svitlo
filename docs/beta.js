@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.17 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.18 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.17';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.18';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -996,6 +996,9 @@
     ".sv-screen.sv27 .sv-btn.focus .sv-mark{box-shadow:0 0 0 .08em rgba(0,0,0,.1)}",
     ".sv-screen.sv27 .sv-seasons{display:flex;align-items:center;position:relative;margin-bottom:1.03em;border-bottom:1px solid rgba(178,193,219,.17)}",
     ".sv-screen.sv27 .sv-tabs{display:flex;min-width:0;overflow-x:auto;scrollbar-width:none;flex:1}",
+    ".sv-screen.sv27.sv-series .sv-season-bar{position:sticky;top:0;z-index:3;display:flex;background:#090d13}",
+    ".sv-screen.sv27.sv-series .sv-season-bar .sv-tabs{flex:1 1 0;min-width:0;overflow-x:auto;overflow-y:hidden;touch-action:pan-x}",
+    ".sv-screen.sv27.sv-series .sv-season-bar .sv-tabs .sv-btn{flex:0 0 auto;max-width:none}",
     ".sv-screen.sv27 .sv-tabs .sv-btn{position:relative;flex-shrink:0;background:none;border-radius:.43em .43em 0 0;font-size:1.06em;min-height:2.46em;font-weight:600;padding:.48em .78em .57em;margin:0 .38em 0 0;color:#9aa8b9;white-space:nowrap}",
     ".sv-screen.sv27 .sv-tabs .sv-btn.sv-on{color:#ffd054}",
     ".sv-screen.sv27 .sv-tabs .sv-btn.sv-on:after{content:\"\";position:absolute;bottom:0;left:.45em;right:.45em;height:.15em;border-radius:.15em;background:#ffd054}",
@@ -1603,7 +1606,15 @@
       }
       else if(item.bottom-box.top+root[0].scrollTop<box.height-pad)root[0].scrollTop=0;
       else if(item.bottom>box.bottom-pad)root[0].scrollTop+=item.bottom-box.bottom+pad;
-      else if(item.top<box.top+pad)root[0].scrollTop-=box.top-item.top+pad;
+      else{
+        var top=box.top;
+        // A pinned season bar must not cover the focused episode on a TV.
+        if(series&&tray.hasClass('sv-season-bar')){
+          var strip=tray[0].getBoundingClientRect();
+          if(strip.top<=box.top+1&&strip.bottom>box.top)top=strip.bottom;
+        }
+        if(item.top<top+pad)root[0].scrollTop-=top-item.top+pad;
+      }
     }
     function bind(el,run){
       return el.addClass('selector').on('hover:focus',function(){reveal(this);}).on('hover:enter',function(){
@@ -1802,9 +1813,16 @@
         return {num:+k,web:pair[0],embed:embed,still:url(pair[1],pair[0]),label:'Серія '+k};
       });
     }
+    // Keep the confirmed season strip separate from retry controls and movie tiles.
+    function trayMode(mode){
+      var seasons=mode==='seasons';
+      tray.toggleClass('sv-season-bar',seasons).css('display',mode==='hidden'?'none':'flex');
+      if(seasons)tabs.attr({'role':'tablist','aria-label':'Сезони'});
+      else tabs.removeAttr('role aria-label');
+    }
     function seasonButton(k){
       var b=pill(tabs,'Сезон '+k,function(){dropNext(self);selected=+k;wanted=0;pendingSeason=0;pendingEpisode=0;if(card.id)put(key,selected);draw();},+k===selected?'sv-on':'');
-      b.attr('data-season',k);
+      b.attr({'data-season':k,'role':'tab','aria-selected':+k===selected?'true':'false'});
       if(!groups[k])b.attr('title','Серії UAFlix');
       return b;
     }
@@ -1838,7 +1856,7 @@
       var name=channel?page.site.name:'UAFlix';
       controls(name,choices,!channel && extras.length?extras[0].web.replace(/season-\d+-episode-\d+\/$/,'sezon-'+selected+'/'):'');
       tabs.empty();grid.empty();note.empty();root[0].scrollTop=0;
-      tray.toggle(series);count.text(series?episodeCount(items.length):'');
+      trayMode(series?'seasons':'hidden');count.text(series?episodeCount(items.length):'');
       if(series)nums.forEach(function(k){
         seasonButton(k);
       });
@@ -1989,7 +2007,7 @@
     this.problem=function(msg,r,alternative,shortcut,summarized){
       root.addClass('sv-problem');
       page=r||null;channel=null;controls(r?r.site.name:'',[]);
-      grid.empty();tabs.empty();tray.show();count.empty();
+      grid.empty();tabs.empty();trayMode('actions');count.empty();
       var klon=r&&r.site.id==='kl',embedded=webPlayerAllowed()&&(klon?isKlonEmbed(alternative):isFilmEmbed(alternative));
       function openEmbedded(){
         if(self.closeFrame||!alive)return;
@@ -2016,7 +2034,7 @@
       if(embedded&&r&&!series)return openEmbedded;
     };
     this.loading=function(text,cancel,watch){
-      root.removeClass('sv-problem').addClass('sv-loading');grid.empty();tabs.empty();tray.hide();actions.empty();note.text(text+'…');
+      root.removeClass('sv-problem').addClass('sv-loading');grid.empty();tabs.empty();trayMode('hidden');actions.empty();note.text(text+'…');
       var quick=webPlayerAllowed()&&watch&&pill(actions,'Дивитися тут',watch,'sv-inline sv-watch');
       var exit=pill(actions,'Скасувати',cancel);
       last=(quick||exit)[0];restore();

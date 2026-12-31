@@ -25,6 +25,7 @@ function movie(mode,variant){
     const tile=$('.sv-tile'),cut=tile.find('.sv-cut'),img=cut.find('img');
     assert.equal(tile.length,1);assert.equal($('.sv-single').length,0);
     assert.equal($('.sv-seasons').css('display'),'none');
+    assert.equal($('.sv-season-bar,[role=tablist],[role=tab]').length,0);
     assert.equal($('.sv-num').text(),'');
     assert.equal(tile.css('display'),'block');
     assert.equal(cut.find('.sv-play').css('display'),'flex');
@@ -59,13 +60,73 @@ function series(mode){
     assert.equal($('.sv-tile').length,2);
     assert.notEqual($('.sv-seasons').css('display'),'none');
     assert.equal($('.sv-tabs .sv-btn').length,1);
+    assert.equal($('.sv-season-bar').length,1);
+    assert.equal($('.sv-tabs [role=tab][aria-selected=true]').text(),'Сезон 1');
     assert.deepEqual($('.sv-num').toArray().map(e=>$(e).text()),['1','2']);
     assert.equal($('.sv-cut img').first().attr('src'),image+'w1280/landscape.jpg');
     enter('[data-episode="2"]');pick('▶');
     assert.equal(played[0].url,media+'2.mp4');assert.equal(played[0].episode,2);assert.equal(played[0].season,1);
   }finally{app.close();}
 }
+function seasonTabs(mode,lite){
+  const app=newApp(mode,'tvTabs',o=>{
+    if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
+    if(o.path==='/embed/1'){
+      o.ok('file:'+JSON.stringify([7,1,3].map(s=>({title:'Сезон '+s,folder:[1,2].map(n=>({title:'Серія '+n,file:media+s+'-'+n+'.mp4'}))}))));
+      return true;
+    }
+  },{...base,seasons:[{season_number:1},{season_number:2},{season_number:3},{season_number:7}]});
+  const {$,w,prefs,enter,pick,played}=app;
+  try{
+    if(lite){
+      prefs.svitlo_beta_lite_mode=true;
+      Object.defineProperty(w,'innerWidth',{value:390});
+      Object.defineProperty(w,'innerHeight',{value:844});
+    }
+    app.open();
+    const check=n=>{
+      assert.equal($('.sv-season-bar').css('display'),'flex');
+      assert.equal($('.sv-season-bar .sv-tabs').attr('role'),'tablist');
+      assert.deepEqual($('.sv-tabs [role=tab]').toArray().map(e=>$(e).text()),['Сезон 1','Сезон 3','Сезон 7']);
+      assert.equal($('.sv-tabs .sv-on').attr('data-season'),String(n));
+      assert.equal($('.sv-tabs [aria-selected=true]').length,1);
+      assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),String(n));
+      assert.equal($('.sv-tile').length,2);
+      assert.match($('.sv-tile .sv-meta').first().text(),new RegExp('Сезон '+n+' ·'));
+    };
+    check(1);
+    // Remote up/right, select and return down to the episode grid.
+    app.move('up');
+    assert.equal(app.focus.getAttribute('data-season'),'1');
+    app.move('right');
+    assert.equal(app.focus.getAttribute('data-season'),'3');
+    $(app.focus).trigger('hover:enter');
+    check(3);
+    app.move('up');app.move('right');
+    assert.equal(app.focus.getAttribute('data-season'),'7');
+    $(app.focus).trigger('hover:enter');
+    check(7);
+    enter('[data-episode="2"]');pick('▶');
+    assert.equal(played[0].season,7);assert.equal(played[0].episode,2);
+    assert.equal(played[0].url,media+'7-2.mp4');
+    assert.equal(prefs.svitlo_beta_season_553133,7);
+  }finally{app.close();}
+}
+function problemTabs(mode){
+  const app=newApp(mode,'tvTabs',o=>{
+    if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
+    if(o.path==='/embed/1'){o.fail(403);return true;}
+  },base);
+  try{
+    app.open();
+    assert.equal(app.$('.sv-season-bar,[role=tablist],[role=tab]').length,0);
+    assert.equal(app.$('.sv-problem').length,1);
+    assert.equal(app.$('.sv-seasons').css('display'),'flex');
+  }finally{app.close();}
+}
 assert(!beta.includes('sv-single'));
+assert.match(beta,/\.sv-season-bar\{position:sticky;top:0;z-index:3;display:flex/);
+
 assert.match(beta,/\.sv-cut\{position:relative;overflow:hidden;padding-bottom:56\.25%/);
 assert.match(beta,/\.sv-tile\{display:block;position:relative;width:25%/);
 assert.match(beta,/\.sv-tile\{width:50%/);
@@ -74,4 +135,6 @@ for(const mode of ['web','android']){
     movie(mode,variant);console.log('PASS shared movie tile',mode,variant);
   }
   series(mode);console.log('PASS shared episode tile',mode);
+  for(const lite of [false,true]){seasonTabs(mode,lite);console.log('PASS season tabs and remote navigation',mode,lite?'lite portrait':'normal');}
+  problemTabs(mode);console.log('PASS season tabs unavailable',mode);
 }
