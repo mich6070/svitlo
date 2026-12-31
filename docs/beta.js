@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.16 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.17 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.16';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.17';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1011,7 +1011,7 @@
     ".sv-screen.sv27 .sv-play,.sv-screen.sv27 .sv-done{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center}",
     ".sv-screen.sv27 .sv-play{right:.82em;bottom:.75em;background:#ffd054;color:#0b1019;width:2.14em;height:2.14em;display:none}",
     ".sv-screen.sv27 .sv-play svg{width:1.09em;height:1.09em;margin-left:.09em}",
-    ".sv-screen.sv27 .sv-tile.focus .sv-play,.sv-screen.sv27 .sv-tile:hover .sv-play{display:flex}",
+    ".sv-screen.sv27 .sv-tile.focus .sv-play,.sv-screen.sv27 .sv-tile:hover .sv-play,.sv-screen.sv27.sv-movie .sv-play{display:flex}",
     ".sv-screen.sv27 .sv-done{top:.61em;right:.61em;width:1.66em;height:1.66em;background:rgba(10,17,24,.82);color:white}",
     ".sv-screen.sv27 .sv-done svg{width:1.1em;height:1.1em}",
     ".sv-screen.sv27 .sv-badges{position:absolute;display:flex;align-items:center;left:.73em;top:.68em}",
@@ -1035,17 +1035,6 @@
     ".sv-screen.sv27.sv-movie .sv-shade{background:linear-gradient(90deg,#090d13 28%,rgba(9,13,19,.87) 41%,rgba(9,13,19,.06) 88%),linear-gradient(0deg,#090d13 0%,rgba(9,13,19,.4) 20%,rgba(9,13,19,0) 48%)}",
     ".sv-screen.sv27 .sv-film-option .sv-num:not(:empty){bottom:1em;left:1em;font-size:.86em;font-weight:700;letter-spacing:.04em;border:.1em solid currentColor;border-radius:.25em;padding:.08em .28em;background:rgba(5,9,14,.6)}",
     ".sv-screen.sv27 .sv-film-alt .sv-cut img{transform:scale(1.26);transform-origin:right center}",
-    ".sv-screen.sv27.sv-single .sv-grid{margin:.85em 0 0}",
-    ".sv-screen.sv27.sv-single .sv-tile{display:flex;align-items:center;max-width:100%;width:auto;padding:0}",
-    ".sv-screen.sv27.sv-single .sv-tile .sv-cut{position:absolute;left:0;top:0;width:100%;height:100%;padding:0;overflow:visible;transition:none;background:none;transform:none;box-shadow:none}",
-    ".sv-screen.sv27.sv-single .sv-fade,.sv-screen.sv27.sv-single .sv-num,.sv-screen.sv27.sv-single .sv-meta,.sv-screen.sv27.sv-single .sv-done,.sv-screen.sv27.sv-single .sv-cut img{display:none}",
-    ".sv-screen.sv27.sv-single .sv-name{margin:0;padding:.87em 1.42em .87em 3.1em;background:#ffd054;color:#131720;font-size:1.08em;font-weight:700;border-radius:.62em;overflow:hidden}",
-    ".sv-screen.sv27.sv-single .sv-play{display:flex;left:.68em;top:50%;bottom:auto;background:none;transform:translateY(-50%)}",
-    ".sv-screen.sv27.sv-single .sv-play svg{width:1.37em;height:1.37em}",
-    ".sv-screen.sv27.sv-single .sv-progress{bottom:-.73em;overflow:hidden;border-radius:.2em}",
-    ".sv-screen.sv27.sv-single .sv-badges{left:100%;top:50%;transform:translateY(-50%);padding-left:1.12em;font-size:1.2em}",
-    ".sv-screen.sv27.sv-single .sv-badges span:not(.sv-audio){background:#293442}",
-    ".sv-screen.sv27.sv-single .sv-tile.focus .sv-name,.sv-screen.sv27.sv-single .sv-tile:hover .sv-name{background:#fff;box-shadow:0 0 0 .13em #090d13,0 0 0 .25em #ffd054}",
     "@media(max-aspect-ratio:6/5){",
     ".sv-screen.sv27{font-size:2.2vw;padding-bottom:10vw}",
     ".sv-screen.sv27 .sv-tile{width:50%;padding:1.15vw 1vw 2vw}",
@@ -1075,10 +1064,6 @@
     ".sv-screen.sv27 .sv-count{font-size:.81em;max-width:34%;text-align:right}",
     ".sv-screen.sv27 .sv-num{font-size:1.5em}",
     ".sv-screen.sv27 .sv-play,.sv-screen.sv27 .sv-badges,.sv-screen.sv27 .sv-done{font-size:.8em}",
-    ".sv-screen.sv27.sv-single .sv-play{font-size:1em}",
-    ".sv-screen.sv27.sv-single .sv-badges{padding-left:.76em;font-size:.96em}",
-    ".sv-screen.sv27.sv-single .sv-name{font-size:.98em}",
-    ".sv-screen.sv27.sv-single .sv-tile{max-width:calc(100% - 6.5em)}",
     "}",
     ".sv-screen.sv27.sv-no-motion,.sv-screen.sv27.sv-no-motion *,.sv-screen.sv27.sv-no-motion *:before,.sv-screen.sv27.sv-no-motion *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}",
     ".sv-screen.sv27.sv-no-motion .sv-tile.focus .sv-cut,.sv-screen.sv27.sv-no-motion .sv-tile:hover .sv-cut{transform:none;box-shadow:0 0 0 .19em #fff}",
@@ -1849,7 +1834,7 @@
       });
       items.sort(function(a,b){return a.num-b.num;});
       var single=!series&&!page.filmChoices&&items.length===1;
-      root.toggleClass('sv-single',single).removeClass('sv-problem');
+      root.removeClass('sv-problem');
       var name=channel?page.site.name:'UAFlix';
       controls(name,choices,!channel && extras.length?extras[0].web.replace(/season-\d+-episode-\d+\/$/,'sezon-'+selected+'/'):'');
       tabs.empty();grid.empty();note.empty();root[0].scrollTop=0;
@@ -1879,11 +1864,9 @@
           if(tiles.length)el.addClass('sv-film-alt').find('.sv-cut img').css('object-position','78% 45%');
           meta+=' · Lampa';
         }
-        if(!single){
-          var art=el.find('img');
-          if(liteMode())art.attr('loading','lazy').attr('decoding','async');
-          picture(art,[thumb,backdrop,imagePath(card.poster_path,liteMode()?'w342':'w500')]);
-        }
+        var art=el.find('img');
+        if(liteMode())art.attr('loading','lazy').attr('decoding','async');
+        picture(art,[thumb,backdrop,imagePath(card.poster_path,liteMode()?'w342':'w500')]);
         tiles.push({num:x.num,el:el,meta:meta,fallback:thumb});
         if(!missingSeason&&x.num===wanted)preferred=el[0];
         bind(el,function(){
@@ -2004,7 +1987,7 @@
       draw();
     };
     this.problem=function(msg,r,alternative,shortcut,summarized){
-      root.removeClass('sv-single').addClass('sv-problem');
+      root.addClass('sv-problem');
       page=r||null;channel=null;controls(r?r.site.name:'',[]);
       grid.empty();tabs.empty();tray.show();count.empty();
       var klon=r&&r.site.id==='kl',embedded=webPlayerAllowed()&&(klon?isKlonEmbed(alternative):isFilmEmbed(alternative));
@@ -2033,7 +2016,7 @@
       if(embedded&&r&&!series)return openEmbedded;
     };
     this.loading=function(text,cancel,watch){
-      root.removeClass('sv-problem sv-single').addClass('sv-loading');grid.empty();tabs.empty();tray.hide();actions.empty();note.text(text+'…');
+      root.removeClass('sv-problem').addClass('sv-loading');grid.empty();tabs.empty();tray.hide();actions.empty();note.text(text+'…');
       var quick=webPlayerAllowed()&&watch&&pill(actions,'Дивитися тут',watch,'sv-inline sv-watch');
       var exit=pill(actions,'Скасувати',cancel);
       last=(quick||exit)[0];restore();

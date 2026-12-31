@@ -147,7 +147,7 @@ async function test(web,scenario){
       assert.equal($('.sv27').length,1);
       assert.equal($('.sv-source .sv-mark').text(),'US');
       assert.equal(count('media.example.org'),0);
-      assert.equal($('.sv-single').length,series?0:1);
+      assert.equal($('.sv-single').length,0);
       const enter=q=>$(q).first().trigger('hover:enter');
       const reopen=()=>{keys.back();rerun=true;prefs.svitlo_beta_last='kl';enter('.view--svitlo-beta');};
       if(series){
