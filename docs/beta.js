@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.29 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.30 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.29';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.30';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -75,14 +75,20 @@
   function liteMode(){return isOn('lite_mode',false);}
   function quietPlayback(){return liteMode()||isOn('quiet_playback',true);}
   function noMotion(){return liteMode()||isOn('no_motion',true);}
-  // Prefer a verified rendition at or below the chosen height. Preserve masters
-  // with independent audio/subtitles and never invent a rendition.
-  function liteFormat(formats){
+  // Prefer a verified rendition in the chosen quality class, not just height.
+  // Keep actual rendition keys; dimensions are metadata, never URL templates.
+  function formatTier(k,sizes){
+    return (sizes&&sizes[k]?qualityClass(sizes[k]):0)||resolution(k);
+  }
+  function liteCap(){return String(get('lite_height','1080'))==='720'?720:1080;}
+  function liteFormat(formats,sizes){
     if(!liteMode())return '';
-    var cap=String(get('lite_height','1080'))==='720'?720:1080;
+    var cap=liteCap();
     return Object.keys(formats||{}).filter(function(k){
-      var h=parseInt(k,10);return h>0&&h<=cap;
-    }).sort(function(a,b){return parseInt(b,10)-parseInt(a,10);})[0]||'';
+      var tier=formatTier(k,sizes);return !!formats[k]&&tier>0&&tier<=cap;
+    }).sort(function(a,b){
+      return formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10);
+    })[0]||'';
   }
   function androidPlayerAvailable(){
     return !inBrowser() && !!(w.AndroidJS && typeof w.AndroidJS.openPlayer==='function');
@@ -873,7 +879,7 @@
   }
   // A recovery callback belongs to exactly one leaf (episode and audio choice).
   // Only Lampa calls it on a fatal video error. No probes or additional sessions.
-  function fallbackFor(item,leaf,formats,keepAudio){
+  function fallbackFor(item,leaf,formats,keepAudio,sizes,liteAuto){
     if(!isOn('reserve',true))return;
     var backups=leaf.backups||{},keys=Object.keys(formats||{}),used={},attempts=0;
     if(!Object.keys(backups).length&&!keys.length)return;
@@ -886,16 +892,21 @@
         if(backups[u].indexOf(active)<0)return false;
         origin=u;return true;
       });
-      keys.forEach(function(k){if(formats[k]===origin)height=parseInt(k,10);});
+      keys.forEach(function(k){if(formats[k]===origin)height=liteAuto?formatTier(k,sizes):parseInt(k,10);});
+      // Do not silently climb above the Lite cap after choosing a known rendition.
+      var limited=liteAuto&&height>0&&height<=liteCap();
       function add(u){
         if(u&&!used[u]&&queue.indexOf(u)<0&&mediaUrl(u,u)===u)queue.push(u);
       }
       (backups[origin]||[]).forEach(add);
       // For a separate audio group, a bare video rendition may be silent.
-      if(master)add(leaf.url);
+      if(master&&!limited)add(leaf.url);
       if(!keepAudio){
-        keys.sort(function(a,b){return parseInt(b,10)-parseInt(a,10);}).forEach(function(k){
-          if(!height||parseInt(k,10)<height)add(formats[k]);
+        keys.sort(function(a,b){
+          return limited?formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10):parseInt(b,10)-parseInt(a,10);
+        }).forEach(function(k){
+          var tier=limited?formatTier(k,sizes):parseInt(k,10);
+          if(limited?(tier>0&&tier<=height&&tier<=liteCap()):(!height||tier<height))add(formats[k]);
         });
       }
       if(!queue.length)return;
@@ -903,23 +914,30 @@
       var next=queue[0],name=keys.filter(function(k){return formats[k]===next;})[0];
       used[next]=true;
       current.url=next;
-      current.quality_switched=name||'';
+      var shown=Object.keys(current.quality||{}).filter(function(k){return current.quality[k]===next;})[0];
+      current.quality_switched=shown||name||'';
       notify('Резервне відтворення'+(name?' · '+name:''));
       resume(next);
     };
   }
-  function qualityMenu(formats,chosen,explicit){
+  function qualityMenu(formats,chosen,explicit,sizes,liteAuto){
     if(!formats||Object.keys(formats).length<2)return;
-    // Some Lampa builds replace an explicit choice with their numeric default.
-    // Keep the selector available without overriding global player settings.
+    var keys=Object.keys(formats),cropped=keys.some(function(k){
+      return sizes&&sizes[k]&&formatTier(k,sizes)!==resolution(k);
+    }),forced='';
+    // Some Lampa builds replace the chosen URL using numeric quality keys.
+    // Keep the user-visible menu, but use unique nonnumeric labels if needed.
     if(explicit&&Lampa.Player&&typeof Lampa.Player.getUrlQuality==='function'){
-      var forced='';
       try{forced=Lampa.Player.getUrlQuality(formats,false);}catch(ignore){}
-      if(forced&&forced!==chosen){
-        var labelled={};
-        Object.keys(formats).forEach(function(k){labelled['Якість '+k]=formats[k];});
-        return labelled;
-      }
+    }
+    if(cropped||liteAuto||(forced&&forced!==chosen)){
+      var labelled={};
+      keys.forEach(function(k){
+        var size=sizes&&sizes[k],tier=formatTier(k,sizes),label='Якість '+k;
+        if(size&&tier!==resolution(k))label='Якість '+qualityLabel(tier)+' · '+size.replace('x','×');
+        labelled[label]=formats[k];
+      });
+      return labelled;
     }
     return formats;
   }
@@ -1547,7 +1565,7 @@
     return items;
   }
   function episodeLeaf(it,x){
-    return {url:it.n.url,formats:it.n.formats||{},subtitles:it.n.subtitles,backups:it.n.backups,label:'Серія '+x.num};
+    return {url:it.n.url,formats:it.n.formats||{},sizes:it.n.sizes||{},subtitles:it.n.subtitles,backups:it.n.backups,label:'Серія '+x.num};
   }
   // Lampa calls item.url(resume) only when the viewer switches episodes.
   // Mutate the live item before resume. A failed callback must never play a page
@@ -1614,11 +1632,11 @@
               resume();
             });
           }
-          if(!explicit||!isHls(leaf.url)||Object.keys(leaf.formats).length)return ready();
+          if((!explicit&&!liteMode())||!isHls(leaf.url)||Object.keys(leaf.formats).length)return ready();
           request(leaf.url,base,function(error,body){
             var hls=inspectHls(error,body,leaf.url);
             if(hls.issue)return fail(hls.issue);
-            leaf.formats=hls.formats;
+            leaf.formats=hls.formats;leaf.sizes=hls.sizes;
             ready();
           },4500);
         }
@@ -1650,7 +1668,7 @@
       opts.push(entry('Інші джерела','Повернутися до вибору джерела',view.choose));
       if(webPlayerAllowed())opts.push(entry('Відкрити сторінку серії','UAFlix · окремо в браузері',function(){restore();openPage(x.web);}));
       opts.push(entry('Назад до серій','',restore));
-      var message=/^Тайм-аут підготовки/.test(reason)?reason:
+      var message=reason==='Тайм-аут'?'UAFlix · серія '+x.num+' · час очікування вичерпано':
         reason==='HTTP 403'?'UAFlix · серія '+x.num+' · доступ обмежено (HTTP 403)':
         reason==='HTTP 404'?'UAFlix · серія '+x.num+' · сторінку не знайдено (HTTP 404)':'Немає прямого потоку · '+reason;
       menu(message,opts,restore);
@@ -3957,16 +3975,18 @@
         menu([r.site.name].concat(path.slice(-2)).join(' · '),rows,back);
       }
       function quality(p,n,nodes,path,back,override,token,ua,queue,unavailable) {
-        var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false,engineChoice=chosenPlayer(),sizes={};
+        var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false,engineChoice=chosenPlayer(),sizes=n.sizes||{};
         function openSource(){leave();openPage(src.href);}
         function options(formats,warning) {
           available=formats||{};
           if(view&&token)view.details(token,available,ua,sizes);
-          var preferred=liteFormat(available);
-          if(!ask)return preferred?play(available[preferred],preferred):play(n.url);
-          var keys=Object.keys(formats).sort(function(a,b){return parseInt(b,10)-parseInt(a,10);});
-          var rows=[entry('▶  Відтворити',preferred?'Lite · '+preferred:(warning||('Авто · '+domain(p.base))),function(){
-            if(preferred)play(available[preferred],preferred);else play(n.url);
+          var preferred=liteFormat(available,sizes),lite=liteMode();
+          // If the manifest has no verified compatible variant, retain Auto.
+          // This is a preference, not a hard limit on the player's ABR decoder.
+          if(!ask)return preferred?play(available[preferred],preferred,true):play(n.url,undefined,lite);
+          var keys=Object.keys(formats).sort(function(a,b){return formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10);});
+          var rows=[entry('▶  Відтворити',preferred?'Lite · '+qualityLabel(formatTier(preferred,sizes)):(warning||(lite&&keys.length?'Lite · немає якості в межах '+liteCap()+'p · Авто':'Авто · '+domain(p.base))),function(){
+            if(preferred)play(available[preferred],preferred,true);else play(n.url,undefined,lite);
           })];
           keys.forEach(function(k){
             var size=sizes[k],tier=size&&qualityClass(size),actual=parseInt(k,10);
@@ -3992,7 +4012,7 @@
           menu(src.label+(n.label!=='Відтворити'?' · '+n.label:''),rows,back);
         }
         var startedPlayback=false;
-        function play(selected,explicit) {
+        function play(selected,explicit,liteAuto) {
           if(startedPlayback || (view&&(!view.available()||(token&&!view.render(true).contains(token)))))return;
           startedPlayback=true;
           var engine=engineChoice==='android'&&androidPlayerAvailable()?'android':'lampa',externalPlayer=engine==='android';
@@ -4003,15 +4023,15 @@
             var label=x.label==='Відтворити'?'':x.label;
             var item={title:[src.label,season?'Сезон '+season:'',label].filter(Boolean).join(' · '),url:x===n?selected:x.url,launch_player:engine};
             if(x.subtitles&&x.subtitles.length)item.subtitles=x.subtitles;
-            var qualities=x===n?available:x.formats;
-            if(x!==n&&explicit&&qualities&&qualities[explicit])item.url=qualities[explicit];
+            var qualities=x===n?available:x.formats,dimensions=x===n?sizes:x.sizes,auto=!!liteAuto;
+            if(x!==n&&!auto&&explicit&&qualities&&qualities[explicit])item.url=qualities[explicit];
             else if(x!==n&&liteMode()){
-              var preferred=liteFormat(qualities);
-              if(preferred)item.url=qualities[preferred];
+              var preferred=liteFormat(qualities,dimensions);
+              if(preferred){item.url=qualities[preferred];auto=true;}
             }
-            var menuFormats=qualityMenu(qualities,item.url,explicit&&qualities&&qualities[explicit]);
+            var menuFormats=qualityMenu(qualities,item.url,explicit&&qualities&&qualities[explicit],dimensions,auto);
             if(menuFormats)item.quality=menuFormats;
-            fallbackFor(item,x,qualities,x===n&&separateAudio);
+            fallbackFor(item,x,qualities,x===n&&separateAudio,dimensions,auto);
             if(ep){item.season=season||1;item.episode=ep;}
             if(Lampa.Timeline && Lampa.Timeline.view && Lampa.Utils && Lampa.Utils.hash){
               try{item.timeline=timelineFor(card,item.season,ep,label,true);}catch(ignore){}
@@ -4131,7 +4151,7 @@
     add({name:prefix+'reserve',type:'trigger',default:true},'Автоматичний резерв','Усі ввімкнені джерела з точним збігом. Дублікати не витрачають спробу. При помилці штатного плеєра до двох запасних адрес того самого відео.');
     add({name:prefix+'play_engine',type:'select',values:{lampa:'Вбудований Lampa',android:'Android'},default:'lampa'},'Плеєр Світло UA',androidPlayerAvailable()?'Android використовує штатний механізм застосунку. Відкладені серії вибирай у картці.':'Android доступний лише в сумісному застосунку Android TV. Тут використовується Lampa.');
     add({name:prefix+'lite_mode',type:'trigger',default:false},'Lite · слабкий телевізор','Два пошукові завдання, менший кеш і зображення, без анімацій, фонових запитів під час перегляду та додаткового порівняння джерел.');
-    add({name:prefix+'lite_height',type:'select',values:{'720':'До 720p','1080':'До 1080p'},default:'1080'},'Lite · бажана якість','Вибирає найкращу явно доступну якість у цих межах. Якщо варіантів немає, збережено оригінальний потік. Не є жорстким обмеженням плеєра.');
+    add({name:prefix+'lite_height',type:'select',values:{'720':'До 720p','1080':'До 1080p'},default:'1080'},'Lite · бажана якість','Вибирає найкращий підтверджений клас якості у цих межах, враховуючи ширину й висоту. Якщо відповідних варіантів немає, збережено Авто. Не є жорстким обмеженням плеєра.');
     add({name:prefix+'quiet_playback',type:'trigger',default:true},'Зупиняти фоновий пошук при перегляді','Не запускати нові фонові запити й підготовку серій після запуску відео. Пошук можна продовжити вручну.');
     add({name:prefix+'no_motion',type:'trigger',default:true},'Вимкнути анімації карток','Без анімацій і збільшення карток при фокусі. Білу рамку збережено.');
     add({name:prefix+'holiday_motion',type:'trigger',default:inBrowser()},'Анімована новорічна іконка','Сніг і м’яке мерехтіння зірки. На Android типово вимкнено; у Lite завжди статична.');
