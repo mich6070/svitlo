@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.31 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.32 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.31';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.32';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -81,14 +81,16 @@
     return (sizes&&sizes[k]?qualityClass(sizes[k]):0)||resolution(k);
   }
   function liteCap(){return String(get('lite_height','1080'))==='720'?720:1080;}
-  function liteFormat(formats,sizes){
-    if(!liteMode())return '';
-    var cap=liteCap();
+  function preferMaxQuality(){return !liteMode()&&get('quality_policy','max')!=='adaptive';}
+  function bestFormat(formats,sizes,cap){
     return Object.keys(formats||{}).filter(function(k){
-      var tier=formatTier(k,sizes);return !!formats[k]&&tier>0&&tier<=cap;
+      var tier=formatTier(k,sizes);return !!formats[k]&&tier>0&&(!cap||tier<=cap);
     }).sort(function(a,b){
       return formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10);
     })[0]||'';
+  }
+  function liteFormat(formats,sizes){
+    return liteMode()?bestFormat(formats,sizes,liteCap()):'';
   }
   function androidPlayerAvailable(){
     return !inBrowser() && !!(w.AndroidJS && typeof w.AndroidJS.openPlayer==='function');
@@ -1967,6 +1969,19 @@
     var collRef=collectionRef(card),collReveal=false,collMessage=obj.svCollection&&!coll?'У даних Lampa немає підтвердженої колекції':'';
     var selected=Number(obj.svSeason)||Number(get('season_'+card.id,0))||1,chosen=null,wanted=Number(obj.svEpisode)||0;
     var groups={},info={},metaTasks={},series=isSeries(card);
+    // Metadata seasons are navigation hints, never proof of playable episodes.
+    var cardSeasons={};
+    if(series){
+      (Array.isArray(card.seasons)?card.seasons:[]).forEach(function(item){
+        var n=item&&Number(item.season_number);
+        if(n>0&&n<=999&&n===Math.floor(n))cardSeasons[n]=true;
+      });
+      var total=Number(card.number_of_seasons);
+      if(!Object.keys(cardSeasons).length&&total>0&&total<=100&&total===Math.floor(total)){
+        for(var n=1;n<=total;n++)cardSeasons[n]=true;
+      }
+    }
+    var seasonIntent=!!(obj.svSeason||get('season_'+card.id,0));
     var pendingEpisode=0,pendingSeason=0;
     var page=null,channel=null,returnTile=null,backdrop=imagePath(card.backdrop_path,liteMode()?'w780':'w1280');
     var external=episodeIndex(card),extEnabled=function(){return !!external && isOn('uf',true) && (page && page.site.id==='uf'||host(sites[5])==='uafix.net');};
@@ -1978,7 +1993,7 @@
     }
     this.busyStop=null;this.searchStop=null;this.menuStop=null;this.seasonStop=null;
     this.selectEpisode=function(sn,num){
-      selected=sn;wanted=num;pendingSeason=0;pendingEpisode=0;
+      selected=sn;wanted=num;seasonIntent=true;pendingSeason=0;pendingEpisode=0;
     };
     this.markEpisode=function(sn,num){
       if(!alive||selected!==sn)return;
@@ -2251,7 +2266,10 @@
     };
     function controls(sourceName,voices,externalLink){
       root.removeClass('sv-loading');actions.empty();infoLine();
-      var src=drop(action(sourceName||'Вибрати джерело','stack','sv-source',function(){if(self.choose)self.choose();}));
+      var src=drop(action(sourceName||'Вибрати джерело','stack','sv-source',function(){
+        if(series&&tray.hasClass('sv-season-bar')&&!channel&&!linked(selected).length&&self.chooseSeason)self.chooseSeason(selected);
+        else if(self.choose)self.choose();
+      }));
       src.attr('aria-label','Джерело · '+(sourceName||'Вибрати')).attr('title','Змінити джерело');
       sourceMark(src,sourceName);
       if(voices&&voices.length>1){
@@ -2387,19 +2405,46 @@
       else tabs.removeAttr('role aria-label');
     }
     function seasonButton(k){
-      var b=pill(tabs,'Сезон '+k,function(){dropNext(self);selected=+k;wanted=0;pendingSeason=0;pendingEpisode=0;if(card.id)put(key,selected);draw();},+k===selected?'sv-on':'');
+      var b=pill(tabs,'Сезон '+k,function(){dropNext(self);if(self.seasonStop)self.seasonStop();selected=+k;seasonIntent=true;if(self.seasonTarget)self.seasonTarget(selected);wanted=0;pendingSeason=0;pendingEpisode=0;if(card.id)put(key,selected);draw();},+k===selected?'sv-on':'');
       b.attr({'data-season':k,'role':'tab','aria-selected':+k===selected?'true':'false'});
-      if(!groups[k])b.attr('title','Серії UAFlix');
+      updateSeasonButton(b,k);
       return b;
     }
+    function updateSeasonButton(b,k){
+      if(groups[k]&&groups[k].length)b.removeAttr('title');
+      else b.attr('title',extEnabled()&&Object.prototype.hasOwnProperty.call(external,k)?'Серії UAFlix':'Відео сезону не підтверджено');
+    }
+    function navigationSeasons(){
+      var known={};
+      Object.keys(groups).forEach(function(k){known[k]=true;});
+      if(extEnabled())Object.keys(external).forEach(function(k){known[k]=true;});
+      if(series){
+        Object.keys(cardSeasons).forEach(function(k){known[k]=true;});
+        if(self.catalogueSeasons)Object.keys(self.catalogueSeasons()).forEach(function(k){known[k]=true;});
+      }
+      return Object.keys(known).sort(numbered);
+    }
+    this.refreshSeasonTabs=function(){
+      if(!alive||!series||!tray.hasClass('sv-season-bar')||root.hasClass('sv-problem')||root.hasClass('sv-loading'))return;
+      navigationSeasons().forEach(function(k){
+        var b=tabs.children('[data-season="'+k+'"]');
+        if(b.length){updateSeasonButton(b,k);return;}
+        var next=tabs.children().filter(function(){return +$(this).attr('data-season')>+k;}).first();
+        b=seasonButton(k);
+        if(next.length)b.insertBefore(next);
+      });
+    };
     function draw(){
       if(!alive)return;
       var nums=Object.keys(groups);
       if(extEnabled())Object.keys(external).forEach(function(k){if(nums.indexOf(k)<0)nums.push(k);});
       nums.sort(numbered);
       if(!nums.length)return self.problem('Джерело не повернуло списку серій.');
-      var missingSeason=series&&wanted&&nums.indexOf(String(selected))<0?selected:0;
-      if(nums.indexOf(String(selected))<0)selected=Number(nums[0]);
+      var playable=nums;
+      nums=navigationSeasons();
+      var missingSeason=series&&wanted&&playable.indexOf(String(selected))<0?selected:0;
+      if(nums.indexOf(String(selected))<0||(!seasonIntent&&!wanted&&playable.indexOf(String(selected))<0))selected=Number(playable[0]);
+      var unconfirmed=series&&playable.indexOf(String(selected))<0;
       var choices=groups[selected]||[],extras=linked(selected);
       var saved=choicesForTitle(card);
       if(!chosen&&saved.site===page.site.id&&saved.voice)chosen=saved;
@@ -2415,7 +2460,7 @@
       items.sort(function(a,b){return a.num-b.num;});
       var single=!series&&!page.filmChoices&&items.length===1;
       root.removeClass('sv-problem');
-      var name=channel?page.site.name:'UAFlix';
+      var name=channel||!extras.length?page.site.name:'UAFlix';
       controls(name,choices,!channel && extras.length?extras[0].web.replace(/season-\d+-episode-\d+\/$/,'sezon-'+selected+'/'):'');
       tabs.empty();grid.empty();note.empty();root[0].scrollTop=0;
       trayMode(series?'seasons':'hidden');count.text(series?episodeCount(items.length):'');
@@ -2459,18 +2504,21 @@
           x.play(restore,el[0]);
         });
       });
-      if(series)showMeta(selected,tiles);
+      if(series&&tiles.length)showMeta(selected,tiles);
       progress();
       pendingEpisode=series&&wanted&&!preferred?wanted:0;
       pendingSeason=pendingEpisode?missingSeason||selected:0;
-      if(missingSeason)note.text('Сезону '+missingSeason+' немає в цьому джерелі. Вибери інше джерело.');
+      if(unconfirmed){
+        count.text('Не підтверджено');
+        note.text('Сезон '+selected+' є в метаданих. Це джерело не повернуло серій. Вибери інше джерело.');
+      }else if(missingSeason)note.text('Сезону '+missingSeason+' немає в цьому джерелі. Вибери інше джерело.');
       else if(!items.length)note.text('Завантажую серії…');
       else if(pendingEpisode)note.text('Серії '+wanted+' немає. Зміни озвучення або джерело.');
       if(page && page.guide && !note.text()){
         note.text('Список UAFlix. Доступ до відео перевіряється після вибору серії.'+(self.issues?self.issues():''));
       }
       returnTile=preferred||grid.find('.selector')[0]||null;
-      last=pendingEpisode?actions.find('.sv-source')[0]:preferred||actions.find('.sv-resume')[0]||returnTile;
+      last=unconfirmed?activeTab:pendingEpisode?actions.find('.sv-source')[0]:preferred||actions.find('.sv-resume')[0]||returnTile;
       wanted=0;
       collReady=true;syncCollection();
       if(running)restore();
@@ -2524,12 +2572,13 @@
           actions.find('.sv-sound').remove();
           voiceButton(choices).insertAfter(actions.find('.sv-source'));
         }
-        if(series)Object.keys(groups).sort(numbered).forEach(function(k){
-          if(tabs.children('[data-season="'+k+'"]').length)return;
-          var next=tabs.children().filter(function(){return +$(this).attr('data-season')>+k;}).first();
-          var b=seasonButton(k);
-          if(next.length)b.insertBefore(next);
-        });
+        if(series){
+          self.refreshSeasonTabs();
+          // If the viewer selected a metadata-only tab before the reply arrived,
+          // populate it without disrupting an open menu or another episode.
+          if(!channel&&choices.length&&!grid.children().length&&running&&
+            !self.menuStop&&Lampa.Controller.enabled().name==='content')draw();
+        }
       };
     };
     this.webIndex=function(r,data,refresh,manual){
@@ -3323,6 +3372,7 @@
           finishedSites[s.id]=true;
           inFlight--;
           items.forEach(include);
+          if(view&&view.refreshSeasonTabs)view.refreshSeasonTabs();
           if(!err && !responded[s.id]){successful++;responded[s.id]=true;}
           var accepted=items.filter(automatic).length,announced=items.filter(function(r){return r.announcement&&automatic(r);}).length;
           if(items[0]&&items[0].guide)progressState[s.id]='Збережений список серій';
@@ -4001,14 +4051,16 @@
         function options(formats,warning) {
           available=formats||{};
           if(view&&token)view.details(token,available,ua,sizes);
-          var preferred=liteFormat(available,sizes),lite=liteMode();
-          // If the manifest has no verified compatible variant, retain Auto.
-          // This is a preference, not a hard limit on the player's ABR decoder.
-          if(!ask)return preferred?play(available[preferred],preferred,true):play(n.url,undefined,lite);
-          var keys=Object.keys(formats).sort(function(a,b){return formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10);});
-          var rows=[entry('▶  Відтворити',preferred?'Lite · '+qualityLabel(formatTier(preferred,sizes)):(warning||(lite&&keys.length?'Lite · немає якості в межах '+liteCap()+'p · Авто':'Авто · '+domain(p.base))),function(){
-            if(preferred)play(available[preferred],preferred,true);else play(n.url,undefined,lite);
-          })];
+          var lite=liteMode(),max=preferMaxQuality();
+          var preferred=lite?liteFormat(available,sizes):max?bestFormat(available,sizes):'';
+          // Retain the master when there is no confirmed standalone rendition
+          // (including HLS with separate audio or subtitles).
+          function automatic(){
+            play(preferred?available[preferred]:n.url,preferred||undefined,lite,max);
+          }
+          if(!ask)return automatic();
+          var keys=Object.keys(available).sort(function(a,b){return formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10);});
+          var rows=[entry('▶  Відтворити',preferred?(lite?'Lite':'Максимальна')+' · '+qualityLabel(formatTier(preferred,sizes)):(warning||(lite&&keys.length?'Lite · немає якості в межах '+liteCap()+'p · Авто':'Авто · '+domain(p.base))),automatic)];
           keys.forEach(function(k){
             var size=sizes[k],tier=size&&qualityClass(size),actual=parseInt(k,10);
             var label=tier&&tier!==actual?qualityLabel(tier):k;
@@ -4033,7 +4085,7 @@
           menu(src.label+(n.label!=='Відтворити'?' · '+n.label:''),rows,back);
         }
         var startedPlayback=false;
-        function play(selected,explicit,liteAuto) {
+        function play(selected,explicit,liteAuto,maxAuto) {
           if(startedPlayback || (view&&(!view.available()||(token&&!view.render(true).contains(token)))))return;
           startedPlayback=true;
           var engine=engineChoice==='android'&&androidPlayerAvailable()?'android':'lampa',externalPlayer=engine==='android';
@@ -4044,13 +4096,19 @@
             var label=x.label==='Відтворити'?'':x.label;
             var item={title:[src.label,season?'Сезон '+season:'',label].filter(Boolean).join(' · '),url:x===n?selected:x.url,launch_player:engine};
             if(x.subtitles&&x.subtitles.length)item.subtitles=x.subtitles;
-            var qualities=x===n?available:x.formats,dimensions=x===n?sizes:x.sizes,auto=!!liteAuto;
-            if(x!==n&&!auto&&explicit&&qualities&&qualities[explicit])item.url=qualities[explicit];
-            else if(x!==n&&liteMode()){
-              var preferred=liteFormat(qualities,dimensions);
-              if(preferred){item.url=qualities[preferred];auto=true;}
+            var qualities=x===n?available:x.formats,dimensions=x===n?sizes:x.sizes,auto=!!liteAuto,selectedKey=x===n?explicit:'';
+            if(x!==n){
+              if(maxAuto)selectedKey=bestFormat(qualities,dimensions);
+              else if(!auto&&explicit&&qualities&&qualities[explicit])selectedKey=explicit;
+              else if(liteMode()){
+                selectedKey=liteFormat(qualities,dimensions);
+                if(selectedKey)auto=true;
+              }
+              if(selectedKey)item.url=qualities[selectedKey];
             }
-            var menuFormats=qualityMenu(qualities,item.url,explicit&&qualities&&qualities[explicit],dimensions,auto);
+            // A numeric global Lampa preference must not replace a chosen
+            // maximum rendition. Preserve the manually selectable variants.
+            var menuFormats=qualityMenu(qualities,item.url,selectedKey&&qualities&&qualities[selectedKey],dimensions,auto||!!(maxAuto&&selectedKey));
             if(menuFormats)item.quality=menuFormats;
             fallbackFor(item,x,qualities,x===n&&separateAudio,dimensions,auto);
             if(ep){item.season=season||1;item.episode=ep;}
@@ -4102,7 +4160,7 @@
               if(queue&&queue.items.length>1)notify('Android · наступну серію вибери в картці Світло UA');
               return;
             }
-            if(queue)detach=attachEpisodes(view,queue,playlist,video,explicit);
+            if(queue)detach=attachEpisodes(view,queue,playlist,video,explicit||maxAuto);
             state('pending');
             stop=watchPlayback(playlist,state,view);
             playVia(first,engine);
@@ -4126,7 +4184,7 @@
             if(playlist.length>1)notify('Автоперехід між серіями недоступний');
           }
         }
-        if((!ask&&!liteMode())||!isHls(n.url)||Object.keys(available).length)return options(available);
+        if((!ask&&!liteMode()&&!preferMaxQuality())||!isHls(n.url)||Object.keys(available).length)return options(available);
         busy('Перевіряю якість',back,function(request,finish){
           request(n.url,p.base,function(err,body) {
             var hls=inspectHls(err,body,n.url),msg=hls.issue;
@@ -4159,6 +4217,33 @@
     if(view){
       view.choose=show;view.edit=edit;view.retry=search;
       view.episodeReplacement=episodeReplacement;
+      view.catalogueSeasons=function(){
+        var numbers={};
+        if(!isSeries(card))return numbers;
+        results.forEach(function(r){
+          if(r.score<75||r.announcement||!isOn(r.site.id,r.site.initial)||!trusted(r,card,cardMeta))return;
+          Object.keys(seasonNumbers(r)).forEach(function(k){if(+k<=999)numbers[k]=true;});
+          if(r.total>0&&r.total<=100)for(var i=1;i<=r.total;i++)numbers[i]=true;
+        });
+        return numbers;
+      };
+      view.seasonTarget=function(sn){target.season=sn;target.episode=0;};
+      view.chooseSeason=function(sn){
+        order();
+        var rows=results.filter(function(r){
+          return r.score>=75&&!r.announcement&&isOn(r.site.id,r.site.initial)&&trusted(r,card,cardMeta);
+        }).filter(function(r){
+          var known=seasonNumbers(r);
+          return !!known[sn]||r.total>=sn||(!Object.keys(known).length&&!r.total);
+        }).slice(0,24).map(function(r){
+          var known=seasonNumbers(r),declared=known[sn]||r.total>=sn;
+          return entry(r.site.name+' · '+r.label,declared?'Сезон '+sn+' · заявлено в каталозі':'Сезон '+sn+' · наявність не підтверджено',function(){
+            view.selectEpisode(sn,0);target.season=sn;target.episode=0;loadItem(r);
+          });
+        });
+        rows.push(entry('Усі збіги','Переглянути джерела',show));
+        menu(name+' · Сезон '+sn,rows,view.restore);
+      };
       view.settings=sources;view.sourceDefaults=sourceDefaults;
     }
     search(false);
@@ -4178,7 +4263,8 @@
     add({name:prefix+'holiday_motion',type:'trigger',default:inBrowser()},'Анімована новорічна іконка','Сніг і м’яке мерехтіння зірки. На Android типово вимкнено; у Lite завжди статична.');
     add({name:prefix+'prepare',type:'trigger',default:true},'Готувати наступну серію UAFlix','Діє лише коли зупинку фонового пошуку вимкнено. Відео завантажується після вибору.');
     add({name:prefix+'web_player',type:'trigger',default:false},'Дозволити вбудований плеєр сайту','Вимкнено типово. У цьому режимі доступні лише штатний плеєр Lampa та вибір іншого джерела.');
-    add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Вимкни для швидкого старту в автоматичній якості.');
+    add({name:prefix+'quality_policy',type:'select',values:{max:'Максимальна доступна',adaptive:'Автоматична плеєра'},default:'max'},'Автоматична якість','У звичайному режимі вибирає найвищу підтверджену якість або залишає автоматичний вибір плеєру. Lite має власну межу; обмеження джерела не змінюються.');
+    add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Ручний вибір або автоматична якість за налаштуванням.');
     add({name:prefix+'info',type:'button'},'Режим · '+(inBrowser()?'Браузер':'Android TV'),inBrowser()?'Пошукові запити та сторінки обробляє сервер Світло UA β. Відео йде безпосередньо з джерела.':'Прямі запити з пристрою до джерел.');
     add({name:prefix+'collections',type:'trigger',default:true},'Фільмові колекції','Попередні та наступні частини за даними TMDB. У Lite відкриваються за натисканням.');
     add({name:prefix+'tiles',type:'trigger',default:true},'Картки серій','Вимкни, щоб повернути попереднє меню списком.');
