@@ -87,7 +87,7 @@ function seasonTabs(mode,lite){
     const check=n=>{
       assert.equal($('.sv-season-bar').css('display'),'flex');
       assert.equal($('.sv-season-bar .sv-tabs').attr('role'),'tablist');
-      assert.deepEqual($('.sv-tabs [role=tab]').toArray().map(e=>$(e).text()),['Сезон 1','Сезон 3','Сезон 7']);
+      assert.deepEqual($('.sv-tabs [role=tab]').toArray().map(e=>$(e).text()),['Сезон 1','Сезон 2','Сезон 3','Сезон 7']);
       assert.equal($('.sv-tabs .sv-on').attr('data-season'),String(n));
       assert.equal($('.sv-tabs [aria-selected=true]').length,1);
       assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),String(n));
@@ -98,6 +98,15 @@ function seasonTabs(mode,lite){
     // Remote up/right, select and return down to the episode grid.
     app.move('up');
     assert.equal(app.focus.getAttribute('data-season'),'1');
+    app.move('right');
+    assert.equal(app.focus.getAttribute('data-season'),'2');
+    $(app.focus).trigger('hover:enter');
+    assert.equal($('.sv-tile').length,0);
+    assert.equal($('.sv-tabs .sv-on').attr('data-season'),'2');
+    assert.match($('.sv-note').text(),/Сезон 2.*не повернуло серій/);
+    assert.equal($('.sv-count').text(),'Не підтверджено');
+    assert.equal(played.length,0);
+    assert.equal(app.focus.getAttribute('data-season'),'2');
     app.move('right');
     assert.equal(app.focus.getAttribute('data-season'),'3');
     $(app.focus).trigger('hover:enter');
@@ -171,4 +180,39 @@ for(const mode of ['web','android']){
   translationsMenu(mode);console.log('PASS explicit TMDB titles menu',mode);
   for(const lite of [false,true]){seasonTabs(mode,lite);console.log('PASS season tabs and remote navigation',mode,lite?'lite portrait':'normal');}
   problemTabs(mode);console.log('PASS season tabs unavailable',mode);
+}
+
+// Separate catalogue rows can describe different seasons of the same series.
+// Metadata-only season tabs must not manufacture a playable episode.
+for(const mode of ['web','android'])for(const lite of [false,true]){
+  const label='Тест швидкості';
+  const app=newApp(mode,'tvSeparate',o=>{
+    if(o.q){
+      o.ok([1,2].map(n=>'<div><a class="short-img" href="/'+n+'-demo.html">'+label+'</a><span>2023 · '+n+' сезон</span></div>').join(''));
+      return true;
+    }
+    const n=Number((o.path.match(/^\/(\d+)-demo\.html$/)||[])[1]);
+    if(n){o.ok('<iframe src="https://hdvbua.pro/embed/'+n+'"></iframe>');return true;}
+    const e=Number((o.path.match(/^\/embed\/(\d+)$/)||[])[1]);
+    if(e){o.ok('file:"'+media+'season'+e+'.mp4"');return true;}
+  },{...base,number_of_seasons:3});
+  try{
+    app.prefs.svitlo_beta_lite_mode=lite;
+    app.open();
+    const {$,enter,pick,played}=app;
+    assert.deepEqual($('.sv-tabs [data-season]').toArray().map(e=>e.getAttribute('data-season')),['1','2','3'],$('.sv-note').text());
+    const calls=app.calls.length;
+    enter('[data-season="2"]');assert.equal($('.sv-tile').length,0);
+    assert.equal(app.calls.length,calls,'metadata navigation is not a network request');
+    enter('.sv-source');
+    assert.equal(app.menu.items.filter(r=>r.subtitle==='Сезон 2 · заявлено в каталозі').length,1);
+    pick('UASerials');
+    assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'2');
+    assert.equal($('.sv-tile').length,1);
+    enter('.sv-tile');pick('▶');
+    assert.equal(played[0].season,2);
+    assert.equal(played[0].url,media+'season2.mp4');
+    assert(!app.calls.some(o=>o.path==='/3-demo.html'));
+    console.log('PASS season-specific catalogue selection',mode,lite?'lite':'normal');
+  }finally{app.close();}
 }
