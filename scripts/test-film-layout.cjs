@@ -100,12 +100,16 @@ function seasonTabs(mode,lite){
     assert.equal(app.focus.getAttribute('data-season'),'1');
     app.move('right');
     assert.equal(app.focus.getAttribute('data-season'),'2');
+    const before=$('.sv-tile').first()[0],beforeCalls=app.calls.length;
     $(app.focus).trigger('hover:enter');
-    assert.equal($('.sv-tile').length,0);
-    assert.equal($('.sv-tabs .sv-on').attr('data-season'),'2');
-    assert.match($('.sv-note').text(),/Сезон 2.*не повернуло серій/);
-    assert.equal($('.sv-count').text(),'Не підтверджено');
+    assert.equal($('.sv-tile').length,2);
+    assert.equal($('.sv-tile').first()[0],before);
+    assert.equal($('.sv-tabs .sv-on').attr('data-season'),'1');
+    assert($('.sv-tabs [data-season="2"]').hasClass('sv-season-unknown'));
+    assert.match(app.menu.title,/Сезон 2$/);
+    assert.equal(app.calls.length,beforeCalls);
     assert.equal(played.length,0);
+    app.menu.onBack();
     assert.equal(app.focus.getAttribute('data-season'),'2');
     app.move('right');
     assert.equal(app.focus.getAttribute('data-season'),'3');
@@ -202,9 +206,10 @@ for(const mode of ['web','android'])for(const lite of [false,true]){
     const {$,enter,pick,played}=app;
     assert.deepEqual($('.sv-tabs [data-season]').toArray().map(e=>e.getAttribute('data-season')),['1','2','3'],$('.sv-note').text());
     const calls=app.calls.length;
-    enter('[data-season="2"]');assert.equal($('.sv-tile').length,0);
+    enter('[data-season="2"]');assert.equal($('.sv-tile').length,1);
+    assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'1');
     assert.equal(app.calls.length,calls,'metadata navigation is not a network request');
-    enter('.sv-source');
+    assert.match(app.menu.title,/Сезон 2$/);
     assert.equal(app.menu.items.filter(r=>r.subtitle==='Сезон 2 · заявлено в каталозі').length,1);
     pick('UASerials');
     assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'2');
@@ -215,4 +220,49 @@ for(const mode of ['web','android'])for(const lite of [false,true]){
     assert(!app.calls.some(o=>o.path==='/3-demo.html'));
     console.log('PASS season-specific catalogue selection',mode,lite?'lite':'normal');
   }finally{app.close();}
+}
+
+
+// Synthetic, already-returned playlists: grouping and playback identify
+// the same seasons for long, short and flat explicit labels. No live sites.
+for(const mode of ['web','android'])for(const lite of [false,true]){
+  for(const variant of ['short','flat','storedMissing']){
+    const seasons=variant==='storedMissing'?[1,3]:[1,7,9];
+    const ep=(sn,n,flat)=>({title:flat?'S'+String(sn).padStart(2,'0')+'E0'+n:'Серія '+n,file:media+sn+'-'+n+'.mp4'});
+    const data=variant==='flat'?seasons.flatMap(sn=>[1,2].map(n=>ep(sn,n,true))):
+      seasons.map(sn=>({title:sn===1?'Season 1':sn===7?'S07':sn+' сезон',folder:[1,2].map(n=>ep(sn,n,false))}));
+    const app=newApp(mode,'tvSeasonNotation',o=>{
+      if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
+      if(o.path==='/embed/1'){o.ok('file:'+JSON.stringify(data));return true;}
+    },{...base,number_of_seasons:9});
+    try{
+      const {$,enter,pick,played,prefs}=app;
+      prefs.svitlo_beta_lite_mode=lite;
+      if(variant==='storedMissing')prefs.svitlo_beta_season_553133=7;
+      app.open();
+      if(variant==='storedMissing'){
+        assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'1');
+        assert.equal($('.sv-tile').length,2);
+        assert.match($('.sv-note').text(),/Сезон 7 не підтверджено.*Показано сезон 1/);
+        assert.equal(prefs.svitlo_beta_season_553133,7);
+        enter('[data-season="7"]');assert.equal($('.sv-tile').length,2);
+        assert.match(app.menu.title,/Сезон 7$/);
+        app.menu.onBack();
+        enter('[data-season="3"]');
+      }else{
+        for(const sn of [1,7,9])assert(!$('[data-season="'+sn+'"]').hasClass('sv-season-unknown'));
+        enter('[data-season="7"]');
+      }
+      const sn=variant==='storedMissing'?3:7;
+      assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),String(sn));
+      assert.equal($('.sv-tile').length,2);
+      enter('[data-episode="2"]');pick('▶');
+      assert.equal(played[0].season,sn);
+      assert.equal(played[0].episode,2);
+      assert.equal(played[0].url,media+sn+'-2.mp4');
+      assert.equal(app.playlist.length,2);
+      assert(app.playlist.every(x=>x.season===sn),'never mix seasons in the episode playlist');
+      console.log('PASS explicit season labels and no empty view',mode,lite?'lite':'normal',variant);
+    }finally{app.close();}
+  }
 }
