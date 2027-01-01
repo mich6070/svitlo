@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,groupVoiceKey:groupVoiceKey,preferredGroup:preferredGroup,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,qualityClass:qualityClass,qualityLabel:qualityLabel,inspectHls:inspectHls,liteFormat:liteFormat,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={catalogRequest:catalogRequest,imagePath:imagePath,spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,groupVoiceKey:groupVoiceKey,preferredGroup:preferredGroup,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,qualityClass:qualityClass,qualityLabel:qualityLabel,inspectHls:inspectHls,liteFormat:liteFormat,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -82,6 +82,65 @@ check('strict URL and configured domain syntax',()=>{
     }
     assert.equal(a.allowed('https://www.example.org/a','https://example.org/'),true);
     assert.equal(a.allowed('not a url','another invalid url'),false);
+  }finally{f.close();}
+});
+check('proxy query values are isolated and decoded exactly once',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    const title='Дюна &site=other.example.org + 50% # = &embed=https://fake.example.org/a';
+    const q=encodeURIComponent(title),proxy='https://svua.tiledpond32.chatgpt.site/v1/catalog';
+    for(const [u,site,section] of [
+      ['https://uafilm.online/search?q='+q,'uafilm.online',false],
+      ['https://filmix.gg/api/v2/suggestions?search_word='+q,'filmix.gg',false],
+      ['https://uaserials.my/index.php?do=search&subaction=search&story='+q,'uaserials.my',true],
+      ['https://eneyida.tv/index.php?story='+q+'&subaction=search&do=search','eneyida.tv',true]
+    ]){
+      const r=new URL(a.catalogRequest(u));assert.equal(r.origin+r.pathname,proxy);
+      assert.deepEqual(Object.fromEntries(r.searchParams),section?{site,title,section:'1'}:{site,title});
+      assert.equal([...r.searchParams].length,section?3:2);
+    }
+    const plus=new URL(a.catalogRequest('https://uafilm.online/search?q=A+B%2BC%2526'));
+    assert.equal(plus.searchParams.get('title'),'A B+C%26');
+    for(const u of [
+      'https://uafilm.online/search?q=a&site=evil','https://uafilm.online/search?q=a&q=b',
+      'https://uafilm.online/search?q=%GG','https://uafilm.online/search?q=',
+      'https://filmix.gg/api/v2/suggestions?search_word=x&identity=1',
+      'https://uaserials.my/index.php?do=search&subaction=search&story=a&story=b',
+      'https://uaserials.my/index.php?do=search&subaction=wrong&story=a',
+      'https://uafilm.online/search?q=a#bad','http://uafilm.online/search?q=a'
+    ])assert.equal(a.catalogRequest(u),'',u);
+    const route=new URL(a.catalogRequest('https://uafilm.online/movie/title?x=1&embed=2'));
+    assert.deepEqual(Object.fromEntries(route.searchParams),{site:'uafilm.online',path:'/movie/title?x=1&embed=2',identity:'1'});
+    const parent='https://uafilm.online/movie/title',embed='https://ashdi.vip/vod/123?x=1&site=other';
+    assert.deepEqual(Object.fromEntries(new URL(a.catalogRequest(embed,parent)).searchParams),
+      {site:'uafilm.online',path:'/movie/title',identity:'1',embed});
+    assert.deepEqual(Object.fromEntries(new URL(a.catalogRequest('https://uaserials.my/index.php?newsid=12')).searchParams),
+      {site:'uaserials.my',path:'/index.php?newsid=12'});
+    assert.equal(a.catalogRequest('https://custom.example.org/path?q=a'),'https://custom.example.org/path?q=a');
+  }finally{f.close();}
+});
+check('TMDB image origins and safe relative paths',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,canonical='https://image.tmdb.org/t/p/w342/example.jpg';
+    assert.equal(a.imagePath('/example.jpg','w342'),canonical);
+    assert.equal(a.imagePath(canonical,'w342'),canonical);
+    for(const u of ['http://image.tmdb.org/t/p/w342/example.jpg','https://evil.example.org/t/p/w342/example.jpg',
+      'https://image.tmdb.org.evil.example.org/t/p/w342/example.jpg','https://evil@image.tmdb.org/t/p/w342/example.jpg',
+      'https://image.tmdb.org:81/t/p/w342/example.jpg','https://image.tmdb.org/invalid.jpg',
+      '//evil.example.org/a.jpg','/../example.jpg','/./example.jpg']){
+      assert.equal(a.imagePath(u,'w342'),'',u);
+    }
+    for(const domain of ['imagetmdb.com','nl.imagetmdb.com','de.imagetmdb.com','pl.imagetmdb.com','imagetmdb.cub.red','imagetmdb.cub.watch']){
+      const u='https://'+domain+'/t/p/w342/example.jpg';
+      f.Lampa.TMDB={image:()=>u};assert.equal(a.imagePath('/example.jpg','w342'),u);
+      assert.equal(a.imagePath(u,'w342'),u);
+    }
+    f.Lampa.TMDB={image:()=> 'https://evil.example.org/t/p/w342/example.jpg'};
+    assert.equal(a.imagePath('/example.jpg','w342'),canonical);
+    f.Lampa.TMDB={image:()=> 'http://image.tmdb.org/t/p/w342/example.jpg'};
+    assert.equal(a.imagePath('/example.jpg','w342'),canonical);
   }finally{f.close();}
 });
 check('www path variants without parameters',()=>{
