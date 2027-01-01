@@ -316,3 +316,62 @@ for(const mode of ['web','android']){
   try{quietQueue(mode);console.log('PASS queue playback cancellation',mode);}
   catch(e){console.error('FAIL queue playback cancellation',mode,e);process.exitCode=1;}
 }
+
+// Maximum-quality mode is independent of source order and global numeric
+// player defaults. It only uses explicit returned renditions; HLS masters
+// with separate audio must remain intact.
+function fullQuality(mode,kind,ask){
+  const a=newApp(mode,'native',o=>{
+    if(o.path.endsWith('demo.html')){o.ok(page);return true;}
+    if(o.path==='/embed/1'){
+      o.ok(kind==='direct'||kind==='adaptive'?'file:"[480p]'+media+'low.mp4,[2160p]'+media+'4k.mp4,[720p]'+media+'hd.mp4"':'file:"'+media+'master.m3u8"');
+      return true;
+    }
+    if(o.path==='/master.m3u8'){
+      const separate=kind==='audio'?'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ua",LANGUAGE="uk",URI="ua.m3u8"\n':kind==='subtitles'?'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="ua",LANGUAGE="uk",URI="ua.m3u8"\n':'';
+      o.ok('#EXTM3U\n'+separate+'#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nfull.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=3840x1600\nwide4k.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhd.m3u8');
+      return true;
+    }
+  });
+  try{
+    const player=a.w.Lampa.Player,original=player.play;
+    player.getUrlQuality=formats=>formats[Object.keys(formats).find(k=>parseInt(k,10)===720)]||'';
+    player.play=item=>{const forced=item.quality&&player.getUrlQuality(item.quality);if(forced)item.url=forced;original(item);};
+    assert.equal(a.settings.find(x=>x.param.name==='svitlo_beta_quality_policy').param.default,'max');
+    a.prefs.svitlo_beta_ask=ask;
+    if(kind==='adaptive')a.prefs.svitlo_beta_quality_policy='adaptive';
+    a.open();a.enter('.sv-tile');
+    if(ask){
+      const auto=a.menu.items.find(x=>x.title.startsWith('▶'));
+      if(kind==='direct'||kind==='hls')assert.match(auto.subtitle,/Максимальна · 4K/);
+      a.pick('▶');
+    }
+    const item=a.played[0];assert(item);
+    const expected={direct:'4k.mp4',hls:'wide4k.m3u8',audio:'master.m3u8',subtitles:'master.m3u8',adaptive:'hd.mp4'}[kind];
+    assert.equal(item.url,media+expected);
+    if(kind==='audio'||kind==='subtitles')assert(!item.quality);
+    if(kind==='direct'||kind==='hls')assert(Object.values(item.quality).includes(media+expected));
+  }finally{a.close();}
+}
+function fullPlaylist(mode){
+  const a=newApp(mode,'tvNative',o=>{
+    if(o.path.endsWith('demo.html')){o.ok(page);return true;}
+    if(o.path==='/embed/1'){
+      o.ok('file:'+JSON.stringify([{title:'Сезон 1',folder:[
+        {title:'Серія 1',file:'[480p]'+media+'1-low.mp4,[2160p]'+media+'1-4k.mp4'},
+        {title:'Серія 2',file:'[720p]'+media+'2-low.mp4,[1080p]'+media+'2-full.mp4'}
+      ]}]));return true;
+    }
+  });
+  try{
+    a.open();a.enter('[data-episode="1"]');a.pick('▶');
+    assert.equal(a.played[0].url,media+'1-4k.mp4');
+    assert.deepEqual(Array.from(a.playlist,x=>x.url),[media+'1-4k.mp4',media+'2-full.mp4']);
+  }finally{a.close();}
+}
+for(const mode of ['web','android']){
+  for(const kind of ['direct','hls','audio','subtitles','adaptive'])for(const ask of [false,true]){
+    fullQuality(mode,kind,ask);console.log('PASS maximum quality',mode,kind,ask);
+  }
+  fullPlaylist(mode);console.log('PASS maximum playlist',mode);
+}
