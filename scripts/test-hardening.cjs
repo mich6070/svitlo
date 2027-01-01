@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={norm:norm,voiceKey:voiceKey,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -470,5 +470,65 @@ check('collection progress reads existing edition hashes without sharing resume 
     assert(!f.prefs.svitlo_beta_film_timeline_keys.includes('Version'));
     f.prefs.svitlo_beta_film_timeline_keys='malformed';
     assert.equal(a.movieHistory().length,0);
+  }finally{f.close();}
+});
+
+check('cross-script spelling suggestions never become verified matches',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    const card={title:'Дорохедоро',first_air_date:'2020',media_type:'tv'},row={label:'Dorohedoro',alt:'',year:'2020',site:a.sites[0],href:'https://uaserials.my/1-fixture.html'};
+    assert.equal(a.rank(row,card.title,card),60);
+    assert.equal(a.rank({...row,year:'2016'},card.title,card),60);
+    assert.equal(a.rank({...row,label:'Doro Hedoro'},card.title,card),0);
+    assert.equal(a.spellingHint('Дорoхедоро'),null);
+    assert.equal(a.spellingHint('abc'),null);
+    assert.equal(a.rank({...row,label:'Дорохедоро'},card.title,card),125);
+  }finally{f.close();}
+});
+check('TMDB title metadata guards identity, language, length and field',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,card={id:42,source:'tmdb',media_type:'movie'};
+    const t=(lang,country,title)=>({iso_639_1:lang,iso_3166_1:country,data:{title}});
+    const data={id:42,translations:[t('en','AU','Title'),t('uk','UA','Назва'),t('en','US','Title'),t('fr','FR','Autre'),t('en','US','<img>'),t('en','US','https://example.org'),t('en','US','x'.repeat(181)),{iso_639_1:'en',data:{name:'Wrong field'}}]};
+    assert.equal(a.translationKey(card),'movie/42');
+    assert.deepEqual(Array.from(a.translationTitles(card,data)),['Назва','Title']);
+    for(const invalid of [{...card,id:'42/abc'},{...card,source:'cub'},{...card,adult:true},{...card,softcore:true},{...card,media_type:'person'}])assert.equal(a.translationKey(invalid),'');
+    assert.deepEqual(Array.from(a.translationTitles(card,{...data,id:43})),[]);
+    assert.equal(a.translationKey({...card,media_type:'tv'}),'tv/42');
+    assert.deepEqual(Array.from(a.translationTitles({...card,media_type:'tv'},data)),['Wrong field']);
+    f.prefs.parental_control=true;assert.equal(a.translationKey(card),'');
+  }finally{f.close();}
+});
+check('explicit TMDB metadata request caches success, ignores late callbacks, retries only on user action',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,card={id:42,source:'tmdb',media_type:'movie'},requests=[],results=[];let stop,now=1000;
+    f.w.Date.now=()=>now;
+    f.Lampa.Api={sources:{tmdb:{get:(path,params,ok,fail)=>requests.push({path,ok,fail})}}};
+    const run=(c=card)=>a.loadTranslations(c,(list,error)=>results.push({list:Array.from(list),error}),cb=>stop=cb);
+    const data={id:42,translations:[{iso_639_1:'uk',data:{title:'Назва'}}]};
+    run();assert.equal(requests[0].path,'movie/42/translations');stop();requests[0].ok(data);assert.equal(results.length,0);
+    run();f.flush();assert.equal(results[0].error,'Тайм-аут TMDB');requests[1].ok(data);assert.equal(results.length,1);
+    run();requests[2].ok(data);requests[2].fail();assert.equal(results.length,2);assert.deepEqual(results[1].list,['Назва']);
+    run();assert.equal(requests.length,3);assert.deepEqual(results[2].list,['Назва']);
+    now+=600001;run();assert.equal(requests.length,4);requests[3].fail();assert.match(results[3].error,/Не вдалося/);
+    run();assert.equal(requests.length,5);stop();
+    run({...card,source:'cub'});assert.equal(requests.length,5);
+    assert.equal(f.timers.size,0);
+  }finally{f.close();}
+});
+check('resume stays in the selected season and never skips absent or ambiguous episodes',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,r=(num,percent,updated)=>({num,percent,updated});
+    assert.equal(a.resumeEpisode([r(1,96,10),r(2,0,0)]).num,2);
+    assert.equal(a.resumeEpisode([r(1,100,10),r(3,0,0)]),null);
+    assert.equal(a.resumeEpisode([r(1,100,10),r(2,100,20)]),null);
+    assert.equal(a.resumeEpisode([r(1,100,10),r(2,40,20)]).num,2);
+    assert.equal(a.resumeEpisode([r(1,90,0),r(2,0,0)]).num,2);
+    assert.equal(a.resumeEpisode([r(1,90,1),r(2,0,0),r(2,0,0)]),null);
+    assert.equal(a.resumeEpisode([r(1,0,0),r(2,0,0)]),null);
   }finally{f.close();}
 });
