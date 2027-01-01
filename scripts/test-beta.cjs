@@ -19,7 +19,7 @@ async function test(web,scenario){
   let rerun=false;
   if(series)Object.assign(card,{name:card.title,original_name:card.original_title,media_type:'tv',first_air_date:card.release_date});
   const ku=scenario.startsWith('ku');
-  if(scenario==='fast')prefs.svitlo_beta_ask='false';
+  if(scenario==='fast'){prefs.svitlo_beta_ask='false';prefs.svitlo_beta_quality_policy='adaptive';}
   if(scenario==='kuDisabled')prefs.svitlo_beta_ku='false';
   const first='klonua.com',second='uaserials.my';
   for(const id of ['kt','ua','en','uf','uk','au','at','fm','eu'])prefs['svitlo_beta_'+id]='false';
