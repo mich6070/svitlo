@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.36 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.37 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.36';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.37';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1152,7 +1152,7 @@
       var web=inBrowser(),net=web ? new w.XMLHttpRequest() : new Lampa.Reguest(),sent=false,token={net:net},ms=(domain(u)==='zetvideo.net'||domain(u)==='ashdi.vip')?18000:(web?12000:8500);
       if(limit)ms=Math.min(ms,limit);
       pending.push(token);
-      function done(err,raw) {
+      function done(err,raw,reason) {
         if(!active||sent)return;
         sent=true; clearTimeout(token.timer);
         var at=pending.indexOf(token);
@@ -1163,7 +1163,7 @@
         if(!err && /<title>\s*404 Not Found/i.test(raw))err='Плеєр повернув 404';
         if(!err && /<title>\s*(Just a moment|Access denied|Attention Required|403 Forbidden)/i.test(raw))err='Сайт обмежив доступ';
         if(!err && !raw.trim())err='Порожня відповідь';
-        cb(err,err?'':raw);
+        cb(err,err?'':raw,reason||'');
       }
       token.timer=setTimeout(function(){done('Тайм-аут');},ms+400);
       try{
@@ -1176,7 +1176,13 @@
           net.withCredentials=false;
           net.onload=function(){
             if(net.status===200)done('',net.responseText);
-            else done(net.status===422?'Інший формат плеєра':'HTTP '+net.status);
+            else if(net.status===403){
+              // Only trust the fixed v21 markers on our own catalogue route.
+              // An unmarked 403 could be generated before the worker is reached.
+              var relay=reqURL!==u,body=net.responseText;
+              var upstream=body==='Catalogue HTTP 403'||body==='Access limited';
+              done('HTTP 403','',relay&&!upstream?'gateway_403':'origin_blocked');
+            }else done(net.status===422?'Інший формат плеєра':'HTTP '+net.status);
           };
           net.onerror=function(){done('Мережева помилка браузера');};
           net.ontimeout=function(){done('Тайм-аут');};
@@ -2951,6 +2957,26 @@
     });
     return !value&&hit?hit.rows.map(copy):null;
   }
+  // Session only. No raw URLs, responses, titles or credentials in diagnostics.
+  var catalogueStats=Object.create(null),statOrder=[];
+  function noteCatalogue(key,err,reason){
+    var rec=catalogueStats[key];
+    if(!rec){
+      if(statOrder.length>=32)delete catalogueStats[statOrder.shift()];
+      statOrder.push(key);
+      rec=catalogueStats[key]={ok:0,fail:0,streak:0};
+    }
+    rec.err=err||'';
+    rec.reason=reason||(err==='HTTP 403'||err==='Сайт обмежив доступ'?'origin_blocked':'');
+    if(!err){rec.ok++;rec.streak=0;}
+    else if(rec.reason==='origin_blocked'){rec.fail++;rec.streak++;}
+    return rec;
+  }
+  function catalogueAddress(s,base,title){
+    if(s.id==='ku')return base+'content/';
+    if(s.id==='fm')return base+'api/v2/suggestions?search_word='+encodeURIComponent(title);
+    return searchPage(s,base,title);
+  }
   function catalogue(s,title,request,refresh,cb,ttl){
     var base='https://'+host(s)+'/',latest=s.id==='ku';
     var key=catalogueKey(s,latest?'':title)+(ttl===120000&&!latest?'#recent':'');
@@ -2958,10 +2984,11 @@
     if(paused)return cb(paused.err,[],false);
     var cached=refresh?null:cachedRows(key);
     if(cached)return cb('',cached,true);
-    request(latest?base+'content/':s.id==='fm'?base+'api/v2/suggestions?search_word='+encodeURIComponent(title):searchPage(s,base,title),base,function(err,body){
+    request(catalogueAddress(s,base,title),base,function(err,body,reason){
       recordCatalogue(health,err);
       var items=[];
       if(!err)try{items=s.id==='fm'?filmixResults(s,base,body):parseResults(s,base,body);}catch(e){err='Формат змінено';}
+      noteCatalogue(health,err,reason);
       cachedRows(key,err?[]:items,latest?120000:ttl);
       cb(err,items,false);
     });
@@ -3315,6 +3342,56 @@
       });
     }
     var sourcesChanged=false,searchInterrupted=false;
+    function checkCatalogues(){
+      // Never run a second pool alongside the main search.
+      if(remaining||view&&(view.searchStop||view.busyStop)){
+        notify('Зачекай завершення пошуку');return sources();
+      }
+      var list=sites.filter(function(s){return isOn(s.id,s.initial)&&host(s);});
+      if(!list.length){notify('Немає ввімкнених каталогів');return sources();}
+      busy('Перевірка каталогів',sources,function(request,finish,cleanup){
+        var next=0,active=0,ended=false,rows=[],pumping=false;
+        cleanup(function(){ended=true;});
+        function result(s,detail){
+          var rec=catalogueStats[healthKey(s)];
+          if(rec){
+            if(rec.reason)detail+=' · '+rec.reason;
+            detail+=' · Успіхів '+rec.ok+' · Відмов '+rec.fail+' · Поспіль '+rec.streak;
+          }
+          rows[s.order]=entry(s.name,detail,sources);
+        }
+        function run(s){
+          var key=healthKey(s),paused=healthSlot(key),base='https://'+host(s)+'/';
+          if(paused){
+            result(s,paused.err+' · Пауза '+Math.max(1,Math.ceil((paused.until-Date.now())/1000))+' с');
+            return;
+          }
+          var start=Date.now();
+          active++;
+          request(catalogueAddress(s,base,q||name),base,function(err,body,reason){
+            if(ended)return;
+            var count=0;
+            recordCatalogue(key,err);
+            if(!err)try{
+              count=(s.id==='fm'?filmixResults(s,base,body):parseResults(s,base,body)).length;
+            }catch(e){err='Формат змінено';}
+            noteCatalogue(key,err,reason);
+            result(s,(err||'HTTP 200 · Карток '+count)+' · '+Math.max(0,Date.now()-start)+' мс');
+            active--;pump();
+          },8000);
+        }
+        function pump(){
+          if(ended||pumping)return;
+          pumping=true;
+          while(!ended&&active<2&&next<list.length)run(list[next++]);
+          pumping=false;
+          if(!ended&&!active&&next===list.length)finish(function(){
+            menu('Каталоги · цей сеанс',rows.filter(Boolean),sources);
+          });
+        }
+        pump();
+      },null,view);
+    }
     function sources() {
       order();
       var count=0,sorted=[];
@@ -3331,6 +3408,8 @@
         // Keep the original code and stage visible; a 403 alone does not
         // establish the cause (authorization, policy, or server filtering).
         if(hint)status+=' · '+hint;
+        var stat=enabled&&catalogueStats[healthKey(s)];
+        if(stat&&stat.err===progressState[s.id]&&stat.reason)status+=' · '+stat.reason;
         var paused=enabled&&healthSlot(healthKey(s));
         if(paused)status+=' · Пауза '+Math.max(1,Math.ceil((paused.until-Date.now())/1000))+' с';
         if(code&&!/картка|плеєр|Lampa|Android|HLS|відео|Серія/i.test(status))status=(progressStage[s.id]||'Каталог')+' · '+status;
@@ -3346,6 +3425,7 @@
       });
       var defaults=sourceDefaults();
       if(defaults)rows.unshift(defaults);
+      rows.unshift(entry('Перевірити каталоги','Лише ввімкнені · по 2 запити · без запуску відео',checkCatalogues));
       rows.unshift(entry('Шукати знову','Застосувати вибір джерел',search));
       menu('Джерела β · '+version+' · '+(inBrowser()?'Веб':'Android')+' · Увімкнено '+count+' із '+sites.length,rows,function(){
         if(sourcesChanged){sourcesChanged=false;return search();}
@@ -3821,7 +3901,7 @@
         r.issue=shared?'Спільний плеєр із '+shared.site+' · '+shared.reason:
           stage+' '+(r.loginRequired?msg:code||clean(msg).replace(/^UAFilm · /,'').slice(0,56));
         history[r.site.id]=true;
-        progressState[r.site.id]=r.issue;
+        progressState[r.site.id]=r.issue+(shared||stage==='плеєр'?' · player_error':'');
         if(probe)return probe.done();
         if(auto && view && isOn('reserve',true)){
           if(webPlayerAllowed()&&alternative && (!savedEmbed||choicesForTitle(card).site===r.site.id)){
@@ -4129,7 +4209,7 @@
           var message=error||'Джерело не надало потоку для Lampa';
           r.issue='UAFlix · '+message;
           r.loginRequired=message.indexOf(uaAuthMessage)===0;
-          history.uf=true;progressState.uf='Плеєр · '+message;
+          history.uf=true;progressState.uf='Плеєр · '+message+' · player_error';
           if(auto&&view&&isOn('reserve',true)&&r.filmChoices.length===1&&!r.loginRequired){
             attempted.uf=true;
             if(nextMatch()||remaining)return advance(function(){nativeFilmFailure(message);});
@@ -4290,7 +4370,7 @@
           function state(value){
             var msg={pending:'Lampa · завантаження відео',playing:'Lampa · відтворення підтверджено',
               reserve:'Lampa · резервна адреса',unknown:'Lampa · немає підтвердження відтворення',error:'Lampa · помилка відтворення'}[value];
-            progressState[src.site.id]=msg;
+            progressState[src.site.id]=msg+(value==='error'?' · player_error':'');
             if(value==='playing'){
               delete history[src.site.id];delete src.issue;remember();
             }else if(value==='error'){
@@ -4328,7 +4408,7 @@
             if(stop)stop();
             if(detach)detach();
             history[src.site.id]=true;
-            progressState[src.site.id]=(externalPlayer?'Android':'Lampa')+' · помилка запуску';
+            progressState[src.site.id]=(externalPlayer?'Android':'Lampa')+' · помилка запуску · player_error';
             notify('Не вдалося запустити плеєр. Вибери інше джерело.');
             return show();
           }
@@ -4347,7 +4427,7 @@
             var hls=inspectHls(err,body,n.url),msg=hls.issue;
             if(msg){
               return finish(function(){
-                history[src.site.id]=true;progressState[src.site.id]=msg;src.issue=msg;
+                history[src.site.id]=true;progressState[src.site.id]=msg+' · player_error';src.issue=msg;
                 if(unavailable)return unavailable(msg);
                 if(auto&&view&&!isSeries(card)&&isOn('reserve',true)){
                   attempted[src.site.id]=true;
