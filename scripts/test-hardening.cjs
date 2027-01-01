@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,qualityClass:qualityClass,qualityLabel:qualityLabel,inspectHls:inspectHls,liteFormat:liteFormat,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,groupVoiceKey:groupVoiceKey,preferredGroup:preferredGroup,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,qualityClass:qualityClass,qualityLabel:qualityLabel,inspectHls:inspectHls,liteFormat:liteFormat,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -227,6 +227,42 @@ check('shared catalogue path parser preserves metadata-only Filmix results',()=>
       f.w.eval(expose(old));const previous=f.w.audit.filmixResults(f.w.audit.sites.find(x=>x.id==='fm'),base,body);
       assert.equal(JSON.stringify(rows),JSON.stringify(previous));
     }
+  }finally{f.close();}
+});
+check('Filmix catalogue alternate keys and malformed data remain metadata only',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit,site=a.sites.find(x=>x.id==='fm'),base='https://filmix.gg/';
+    const rows=a.filmixResults(site,base,JSON.stringify({posts:[
+      {link:'/play/1',title:'Тест',original_title:'Original One',year:2023},
+      {url:'/play/2',title:'Інший',orig_title:'Original Two',year:'2024'},
+      {link:'/play/3',title:{toString:false},orig_title:'Original Three',year:{toString:false},imdb_id:{toString:false}},
+      {id:4,title:'ID without card',orig_title:'No link'},
+      {link:'/play/5',title:{toString:false}},
+      {link:'https://foreign.example.org/play/6',title:'Wrong host'},
+      {link:'/play/7?token=fixture',title:'Query'},
+      {link:'/play/8',title:'Safe',player_links:{movie:[{link:'https://media.example.org/video.mp4'}]}}
+    ]}));
+    assert.deepEqual(Array.from(rows,x=>x.href),[base+'play/1',base+'play/2',base+'play/3',base+'play/8']);
+    assert.deepEqual(Array.from(rows,x=>x.alt),['Original One','Original Two','Original Three','']);
+    assert.equal(rows[2].label,'Original Three');assert.equal(rows[2].year,'');assert.equal(rows[2].ids.imdb,undefined);
+    assert(!JSON.stringify(rows).includes('media.example.org'));
+  }finally{f.close();}
+});
+check('voice choice survives player reorder and unavailable season without changing host unnecessarily',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    const old={voice:'Дубляж',title:'Дубляж · ashdi.vip · Плеєр 2',host:'ashdi.vip'};
+    const reordered={...old,title:'Дубляж · ashdi.vip · Плеєр 1'};
+    const other={voice:'Дубляж',title:'Дубляж · hdvbua.pro · Плеєр 2',host:'hdvbua.pro'};
+    const unrelated={voice:'Original',title:'Original · ashdi.vip · Плеєр 2',host:'ashdi.vip'};
+    const pref={voice:a.groupVoiceKey(old),title:old.title,player:old.host};
+    assert.equal(a.preferredGroup([unrelated,other,reordered],pref),reordered);
+    assert.equal(a.preferredGroup([other,unrelated],pref),other);
+    assert.equal(a.preferredGroup([unrelated],pref),null);
+    assert.equal(a.preferredGroup([unrelated,reordered],pref),reordered);
+    assert.equal(a.preferredGroup([unrelated,old],{voice:a.voiceKey(old.title),player:old.host}),old);
   }finally{f.close();}
 });
 check('catalogue hints keep deduplication and strict trust unchanged',()=>{
