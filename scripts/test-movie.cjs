@@ -70,11 +70,13 @@ function run(mode,t,scenario){
       assert.equal(pending[1].path,'/vod/'+t.players[1]);
       pending[1].ok('file:"'+media+'cc.mp4"');pick('▶');
       assert.equal(played[0].url,media+'cc.mp4');
-    } else if(scenario==='hls'){
+    } else if(scenario==='hls'||scenario==='wideHls'){
       first.ok('file:"'+media+'master.m3u8"');
       assert.equal(pending[1].path,'/master.m3u8');
-      pending[1].ok('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nmid.m3u8');
-      pick('1080');assert.equal(played[0].url,media+'hi.m3u8');
+      const wide=scenario==='wideHls';
+      pending[1].ok(('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nmid.m3u8').replace('1920x1080',wide?'3840x1600':'1920x1080').replace('1280x720',wide?'1920x800':'1280x720'));
+      pick(wide?'4K':'1080');assert.equal(played[0].url,media+'hi.m3u8');
+      if(wide)assert(Object.keys(played[0].quality).includes('1600p'));
     } else {
       first.ok(direct);
       if(scenario!=='instant'){pick('720');assert.equal(played[0].url,media+'low.mp4');}
@@ -90,7 +92,7 @@ function run(mode,t,scenario){
 assert.equal(wild.players.length,2);
 for(const mode of ['web','android']){
   for(const t of movies)check(mode,'movie '+t.tmdb,()=>run(mode,t,'quality'));
-  for(const scenario of ['instant','denied','unsupported','trailer','exit','stop','hls','player401','playerAuth']){
+  for(const scenario of ['instant','denied','unsupported','trailer','exit','stop','hls','wideHls','player401','playerAuth']){
     check(mode,'movie '+scenario,()=>run(mode,wild,scenario));
   }
 }
@@ -128,7 +130,7 @@ check('guard','movie identity and source preferences',()=>{
 
 for(const mode of ['web','android'])for(const scenario of ['valid','remake','ambiguous','denied','locked','noMedia','navLogin']){
   check(mode,'catalogue '+scenario,()=>{
-    const title='Тестова стрічка',href='/films/sample-film/';
+    const title='Тестова стрічка',href='/films/sample-film-2025/';
     const entry='<a class="vi-img" href="'+href+'"><div class="vi-title">'+title+'</div></a>';
     const app=newApp(mode,'movie',o=>{
       if(o.q){o.ok(entry+(scenario==='ambiguous'?entry.replace('sample-film','other') : ''));return true;}

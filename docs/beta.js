@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.28 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.29 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.28';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.29';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -104,7 +104,7 @@
   // support Unicode properties retain non-ASCII characters conservatively.
   var titleSeparators;
   try{titleSeparators=new RegExp('[^\\p{L}\\p{M}\\p{N}]+','gu');}
-  catch(ignore){titleSeparators=/[\s\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e\u2000-\u206f\u3000-\u303f]+/g;}
+  catch(ignore){titleSeparators=/[\s\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e\u00a1-\u00a9\u00ab-\u00b1\u00b4\u00b6-\u00b8\u00bb\u00bf\u00d7\u00f7\u2000-\u206f\u3000-\u303f]+/g;}
   function norm(s) {
     var v=clean(s);
     if(typeof v.normalize==='function')v=v.normalize('NFC');
@@ -226,6 +226,18 @@
     var height=Number(find(/(?:^|\D)(1440|1080|720|576|480|360)(?![0-9a-z])/i,text));
     return height||(/(?:^|\W)(?:full\s*hd|fhd)(?:\W|$)/i.test(text)?1080:0);
   }
+  function qualityClass(value){
+    var h=resolution(value),size=/\b(\d{3,5})\s*[x×]\s*(\d{3,4})(?!\d)/i.exec(value);
+    if(!size||!h)return h;
+    var width=+size[1],height=+size[2];
+    // Letterboxed/cropped landscape frames can have fewer encoded lines.
+    // Never infer a higher tier from an implausibly thin frame or width alone.
+    if(height!==h||width<height||width>8192||width>height*3)return h;
+    var tier=width>=7680&&height>=2560?4320:width>=3840&&height>=1280?2160:
+      width>=2560&&height>=854?1440:width>=1920&&height>=640?1080:width>=1280&&height>=427?720:0;
+    return Math.max(h,tier);
+  }
+  function qualityLabel(h){return h===2160?'4K':h===4320?'8K':h?h+'p':'';}
   // Keep explicit catalogue facts separate from metadata confirmed by a player.
   // A page for season 5 by itself establishes only one available season.
   function catalogueFacts(row,info,el){
@@ -245,7 +257,7 @@
         find(/(?:сезон|season)\s*[:№]?\s*(\d{1,3})(?!\d)/i,text);
     }
     var quality=attr('data-quality')+' '+(info||'');
-    row.height=resolution(quality);row.bad=lowQuality(quality);
+    row.height=resolution(quality);row.classHeight=qualityClass(quality);row.bad=lowQuality(quality);
     row.audio=uaAudio(attr('data-audio')+' '+quality);
     // Only explicit, card-local availability markers. Do not infer from a
     // release year, a title containing “трейлер”, or an adjacent recommendation.
@@ -521,7 +533,7 @@
     return /(?:^|[^a-zа-яіїєґ])(?:camrip|hdcam|telesync|hdts|tsrip|екранка)(?:$|[^a-zа-яіїєґ])/i.test(text);
   }
   function betterMedia(a,b){
-    return Number(!!a.bad)-Number(!!b.bad)||Number(!!b.audio)-Number(!!a.audio)||(b.height||0)-(a.height||0);
+    return Number(!!a.bad)-Number(!!b.bad)||Number(!!b.audio)-Number(!!a.audio)||(b.classHeight||b.height||0)-(a.classHeight||a.height||0)||(b.height||0)-(a.height||0);
   }
   function playerFacts(p){
     var best=null,seasons={};
@@ -533,7 +545,8 @@
         if(n.nodes)return walk(n.nodes,number,ua,bad);
         if(!n.url)return;
         if(number)seasons[number]=true;
-        var item={height:resolution(topFormat(n.formats))||resolution(label),audio:ua,bad:bad};
+        var height=resolution(topFormat(n.formats))||resolution(label);
+        var item={height:height,classHeight:resolution(topFormat(n.formats))||qualityClass(label),audio:ua,bad:bad};
         if(!best||betterMedia(item,best)<0)best=item;
       });
     }
@@ -568,8 +581,9 @@
     var proof={ids:ids,alt:original,label:row.label,year:y,kind:'movie',href:row.href};
     if(!trusted(proof,card))return false;
     if(numberedTitle(row,card)&&idMatch(proof,card)!==1&&(!card.original_title||norm(original)!==norm(card.original_title)))return false;
-    row.year=y;row.alt=original||row.alt;row.ids=ids;row.kind='movie';row.checkedPage=html;row.verified=true;
-    row.height=resolution(txt(root,'.fquality'))||row.height;
+    row.year=y;row.ambiguousYear=false;row.alt=original||row.alt;row.ids=ids;row.kind='movie';row.checkedPage=html;row.verified=true;
+    var quality=txt(root,'.fquality');
+    if(resolution(quality)){row.height=resolution(quality);row.classHeight=qualityClass(quality);}
     return true;
   }
   function recentFilm(card){
@@ -919,18 +933,21 @@
     // send the master unchanged, including when advancing to the next item.
     var audio=ok&&/^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=AUDIO\b)(?=[^\r\n]*\bURI=")/im.test(body);
     var subs=ok&&/^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=SUBTITLES\b)(?=[^\r\n]*\bURI=")/im.test(body);
-    return {issue:issue,audio:audio,ua:ok&&uaPlaylist(body),formats:ok&&!audio&&!subs?variants(body,base):{},
+    var sizes={},formats=ok&&!audio&&!subs?variants(body,base,sizes):{};
+    return {issue:issue,audio:audio,ua:ok&&uaPlaylist(body),formats:formats,sizes:sizes,
       note:audio?'Авто · окрема звукова доріжка':subs?'Авто · збережено субтитри':ok?'':'Плейлист не підтверджено · '+(err||'спробувати напряму')};
   }
-  function variants(hls,base) {
-    var rows=hls.split(/\r?\n/),out={},res='';
+  function variants(hls,base,sizes) {
+    var rows=hls.split(/\r?\n/),out={},res='',dimensions='';
     rows.forEach(function(line){
       line=line.trim();
-      if(/^#EXT-X-STREAM-INF:/i.test(line)) res=find(/RESOLUTION=\d+x(\d{3,4})/i,line);
+      if(/^#EXT-X-STREAM-INF:/i.test(line)){
+        dimensions=find(/RESOLUTION=(\d{3,5}x\d{3,4})(?!\d)/i,line);res=dimensions?String(resolution(dimensions)):'';
+      }
       else if(res && line && line.charAt(0)!=='#') {
         var u=mediaUrl(line,base);
-        if(u)out[res+'p']=u;
-        res='';
+        if(u&&+res>0){out[res+'p']=u;if(sizes)sizes[res+'p']=dimensions;}
+        res='';dimensions='';
       }
     });
     return out;
@@ -1273,7 +1290,7 @@
   // Validate the catalogue identity independently of playback availability.
   // An authenticated or upcoming movie can have a real title card but no video.
   function uaFilmCard(r,body,card){
-    if(r.site.id!=='uf'||host(r.site)!==r.site.domain||isSeries(card)||
+    if(r.site.id!=='uf'||host(r.site)!==r.site.domain||isSeries(card)||conflict(r,card)||
        !/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(r.href))return null;
     var el=doc(body),canonical=el.querySelector('link[rel="canonical"]');
     var label=txt(el,'h1#ftitle'),alt=txt(el,'.eng-rus'),y=pageYear('',txt(el,'title'),label,alt);
@@ -1476,27 +1493,35 @@
         result(error||(!nodes.length?'немає прямого потоку':''),u,nodes);
       });
     }
+    function regular(){
+      if(known)return read(known);
+      request(x.web,'',function(err,body){
+        var page=episodePage(body,x.web,err);
+        read(page.embed,page.err);
+      });
+    }
     var slot=view.upcoming;
     if(slot&&slot.href===x.web&&slot.until>Date.now()&&isOn('prepare',true)&&isOn('uf',true)){
       if(slot.embed){dropNext(view);return read(slot.embed);}
-      var waiter=function(src,err){
-        // A timeout in optional preparation is not proof that a video is absent.
-        // No silent retry, no retry on access restrictions or rate limits.
-        if(err==='Тайм-аут')return result('Тайм-аут підготовки · повернися до серій і повтори запуск');
+      var waiting=true,waiter=function(src,err){
+        if(!waiting)return;
+        waiting=false;
+        // Only an already requested episode may fall back to its normal
+        // foreground request, once. Never repeat an access denial or rate limit.
+        if(err==='Тайм-аут'){
+          if(view.upcoming===slot)dropNext(view);
+          return regular();
+        }
         read(src,err);
       };
       slot.waiter=waiter;
-      cleanup(function(){if(view.upcoming===slot&&slot.waiter===waiter)dropNext(view);});
+      cleanup(function(){waiting=false;if(view.upcoming===slot&&slot.waiter===waiter)dropNext(view);});
       return;
     }
     dropNext(view);
     // The index already associates this player with the title and episode.
     // Fetch a public episode page only when its player is unknown.
-    if(known)return read(known);
-    request(x.web,'',function(err,body){
-      var page=episodePage(body,x.web,err);
-      read(page.embed,page.err);
-    });
+    return regular();
   }
   function episodeChoices(nodes,sn,num){
     var items=[];
@@ -1693,11 +1718,15 @@
   function uaPlaylist(text){
     return /^#EXT-X-MEDIA:(?=[^\r\n]*\bTYPE=AUDIO(?:,|\s|$))(?=[^\r\n]*(?:[:,])\s*LANGUAGE="(?:uk|ukr)(?:-UA)?")/im.test(text);
   }
-  function topFormat(formats){
+  function topFormat(formats,sizes){
     var top=0;
     Object.keys(formats||{}).forEach(function(key){
-      if(/^\d{3,4}p$/i.test(key)&&formats[key]&&parseInt(key,10)<=4320)top=Math.max(top,parseInt(key,10));
+      if(/^\d{3,4}p$/i.test(key)&&formats[key]&&parseInt(key,10)<=4320){
+        var h=parseInt(key,10);
+        top=Math.max(top,sizes&&sizes[key]?qualityClass(sizes[key])||h:h);
+      }
     });
+    // Preserve the old numeric label for 8K in callers using resolution().
     return top===2160?'4K':top?top+'p':'';
   }
   function episodeNo(label){
@@ -2218,10 +2247,10 @@
     }
     // Only the selected item can be enriched after reading its HLS master.
     // Its token is the actual tile, so a late response cannot tag the next source.
-    this.details=function(token,formats,ua){
+    this.details=function(token,formats,ua,sizes){
       if(!alive||!token||!grid[0].contains(token))return;
       var el=$(token);
-      badges(el,topFormat(formats)||el.find('.sv-badges span:not(.sv-audio)').text(),ua||!!el.find('.sv-audio').length);
+      badges(el,topFormat(formats,sizes)||el.find('.sv-badges span:not(.sv-audio)').text(),ua||!!el.find('.sv-audio').length);
     };
     this.remember=function(src){
       if(!alive||!src||!src.site||!page||!isOn(src.site.id,src.site.initial))return;
@@ -2641,7 +2670,7 @@
   }
   function cachedRows(key,value,ttl){
     var now=Date.now(),cap=liteMode()?16:40,budget=cap===16?192000:480000,copy=function(r){
-      return {site:r.site,ids:r.ids?{imdb:r.ids.imdb,tmdb:r.ids.tmdb}:r.ids,label:r.label,alt:r.alt,kind:r.kind,href:r.href,year:r.year,ambiguousYear:!!r.ambiguousYear,season:r.season,range:r.range,total:r.total,height:r.height,audio:r.audio,bad:r.bad,announcement:!!r.announcement};
+      return {site:r.site,ids:r.ids?{imdb:r.ids.imdb,tmdb:r.ids.tmdb}:r.ids,label:r.label,alt:r.alt,kind:r.kind,href:r.href,year:r.year,ambiguousYear:!!r.ambiguousYear,season:r.season,range:r.range,total:r.total,height:r.height,classHeight:r.classHeight,audio:r.audio,bad:r.bad,announcement:!!r.announcement};
     };
     // Budget is an estimate in UTF-16 units, not bytes or a JS heap limit.
     function scalarUnits(v){
@@ -2955,7 +2984,7 @@
         var key=r.site.id,facts=r.nativeInfo||r;
         r.failed=!!(r.issue||history[key]||r.announcement);
         r.priority=r.score+(prior.site===key?15:preferred===key?9:0)+(inBrowser()&&(key==='us'||key==='en')?5:0);
-        r.media={audio:!!(facts.audio||r.audio),height:facts.height||r.height||0,bad:!!(facts.bad||r.bad)};
+        r.media={audio:!!(facts.audio||r.audio),height:facts.height||r.height||0,classHeight:facts.height?(facts.classHeight||facts.height):(r.classHeight||r.height||0),bad:!!(facts.bad||r.bad)};
       });
       results.sort(function(a,b){
         var pre=Number(b.eligible)-Number(a.eligible);
@@ -3099,7 +3128,7 @@
           if(r===top[0])details.push('Рекомендовано');
           if(r.nativeInfo)details.push('Дані плеєра Lampa');
           if(r.media.audio)details.push('UA');
-          if(r.media.height)details.push(r.media.height===2160?'4K':r.media.height+'p');
+          if(r.media.height)details.push(qualityLabel(r.media.classHeight||r.media.height));
         }
         if(r.announcement)details.push('Анонс · відео не підтверджено');
         if(r.guide)details.push('Список серій');
@@ -3405,7 +3434,7 @@
                     if(conflict(row,card)||!/^https:\/\/uafix\.net\/(?:cartoons|films)\/[a-z0-9-]+\/$/.test(row.href))return false;
                     // A part number in the catalogue title is a candidate, not proof.
                     // Keep the single-card verification budget and respect edited queries.
-                    return (!row.year&&trusted(row,card,cardMeta)&&named(row,card,cardMeta)&&named(row,{title:q}))||
+                    return (!row.year&&named(row,card,cardMeta)&&named(row,{title:q}))||
                       (numberedTitle(row,card)&&card.original_title&&(norm(q)===norm(name)||norm(q)===norm(original)));
                   });
                   if(films.length===1){
@@ -3428,7 +3457,7 @@
                         if(verified&&!numberedTitle(film,card))variants=filmTabs(film,body,card,verified);
                       }catch(ignore){verified=null;}
                       if(verified){
-                        film.year=cardYear;film.kind='movie';
+                        film.year=cardYear;film.ambiguousYear=false;film.kind='movie';
                         if(variants.length)film.filmChoices=variants;
                         else film.checkedPage=body;
                       }
@@ -3489,7 +3518,7 @@
           row.site.id!=='fm'&&!row.guide&&!row.indexed&&!row.filmChoices&&row.site.id!=='uf'&&!row.shortSeries;
       })[0];
       if(liteMode()||!other||first.shortSeries||first.verified||!isOn('reserve',true)||
-          (tv&&first.seasonCount&&other.seasonCount)||(!tv&&first.media.audio&&first.media.height>=2160&&!first.media.bad))return display();
+          (tv&&first.seasonCount&&other.seasonCount)||(!tv&&first.media.audio&&(first.media.classHeight||first.media.height)>=2160&&!first.media.bad))return display();
       var alive=true,timer;
       var probe={loading:function(){},available:function(){return alive&&view.available();},
         seen:players.map(function(p){return p.base;}),done:done};
@@ -3928,18 +3957,22 @@
         menu([r.site.name].concat(path.slice(-2)).join(' · '),rows,back);
       }
       function quality(p,n,nodes,path,back,override,token,ua,queue,unavailable) {
-        var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false,engineChoice=chosenPlayer();
+        var src=override||r,available=n.formats||{},ask=isOn('ask',true),separateAudio=false,engineChoice=chosenPlayer(),sizes={};
         function openSource(){leave();openPage(src.href);}
         function options(formats,warning) {
           available=formats||{};
-          if(view&&token)view.details(token,available,ua);
+          if(view&&token)view.details(token,available,ua,sizes);
           var preferred=liteFormat(available);
           if(!ask)return preferred?play(available[preferred],preferred):play(n.url);
           var keys=Object.keys(formats).sort(function(a,b){return parseInt(b,10)-parseInt(a,10);});
           var rows=[entry('▶  Відтворити',preferred?'Lite · '+preferred:(warning||('Авто · '+domain(p.base))),function(){
             if(preferred)play(available[preferred],preferred);else play(n.url);
           })];
-          keys.forEach(function(k){rows.push(entry(k,'Вибрати якість',function(){play(formats[k],k);}));});
+          keys.forEach(function(k){
+            var size=sizes[k],tier=size&&qualityClass(size),actual=parseInt(k,10);
+            var label=tier&&tier!==actual?qualityLabel(tier):k;
+            rows.push(entry(label,size&&tier!==actual?size.replace('x','×')+' · Вибрати якість':'Вибрати якість',function(){play(formats[k],k);}));
+          });
           if(androidPlayerAvailable())rows.push(entry('Плеєр · '+(engineChoice==='android'?'Android':'Lampa'),
             'Вибрати лише для цього запуску',function(){
               var engines=[['lampa','Lampa'],['android','Android']].map(function(pair){
@@ -4074,8 +4107,9 @@
             if(!isSeries(card)&&src.nativeInfo){
               src.nativeInfo.audio=!!(src.nativeInfo.audio||ua);
               src.nativeInfo.height=Math.max(src.nativeInfo.height,resolution(topFormat(hls.formats)));
+              src.nativeInfo.classHeight=Math.max(src.nativeInfo.classHeight||src.nativeInfo.height,resolution(topFormat(hls.formats,hls.sizes)));
             }
-            separateAudio=hls.audio;
+            separateAudio=hls.audio;sizes=hls.sizes;
             finish(function(){options(hls.formats,hls.note);});
           },4500);
         },null,view,function(){play(n.url);});
