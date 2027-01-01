@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.35 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.36 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.35';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.36';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -1074,18 +1074,54 @@
     return !(w.AndroidJS && typeof w.AndroidJS.httpReq==='function' && (!Lampa.Platform || !Lampa.Platform.is || Lampa.Platform.is('android')));
   }
   function catalogRequest(u,ref) {
+    u=url(u);
+    if(!u)return '';
     var h=domain(u),catalog=sites.some(function(s){return h===s.domain;});
     if(!catalog && players.indexOf(h)<0)return u;
-    var path=u.replace(/^https:\/\/[^/]+/i,'');
-    var route='https://svua.tiledpond32.chatgpt.site/v1/catalog?site='+encodeURIComponent(h);
-    if(h==='ashdi.vip' && /^https:\/\/uafilm\.online\/movie\/[a-z0-9-]+$/.test(ref)){
-      return catalogRequest(ref,'')+'&embed='+encodeURIComponent(u);
+    var parsed=new w.URL(u),path=parsed.pathname+parsed.search,params=[['site',h]];
+    function route(){
+      return 'https://svua.tiledpond32.chatgpt.site/v1/catalog?'+params.map(function(pair){
+        return encodeURIComponent(pair[0])+'='+encodeURIComponent(pair[1]);
+      }).join('&');
     }
-    if(h==='uafilm.online' && path.indexOf('/search?q=')===0)return route+'&title='+path.slice(10);
-    if(h==='filmix.gg' && path.indexOf('/api/v2/suggestions?search_word=')===0)return route+'&title='+path.split('search_word=')[1];
-    if(catalog && path.indexOf('/index.php?do=search&subaction=search&story=')===0)return route+'&title='+path.split('story=')[1]+
-      (/^(?:uaserials\.my|eneyida\.tv|kinotron\.tv|uakino\.eu)$/.test(h)?'&section=1':'');
-    return route+'&path='+encodeURIComponent(path)+(h==='uafilm.online'?'&identity=1':'');
+    function searchTitle(key,expected){
+      // Parse the fixed search shape, reject duplicates and unexpected fields.
+      // Decode exactly once; route() encodes each value independently.
+      var fields=parsed.search.slice(1).split('&'),values=Object.create(null);
+      if(fields.length!==expected.length)return null;
+      for(var i=0;i<fields.length;i++){
+        var at=fields[i].indexOf('=');
+        if(at<0)return null;
+        try{
+          var k=decodeURIComponent(fields[i].slice(0,at).replace(/\+/g,' '));
+          if(expected.indexOf(k)<0||Object.prototype.hasOwnProperty.call(values,k))return null;
+          values[k]=decodeURIComponent(fields[i].slice(at+1).replace(/\+/g,' '));
+        }catch(e){return null;}
+      }
+      if(key==='story'&&(values.do!=='search'||values.subaction!=='search'))return null;
+      return values[key]||null;
+    }
+    if(parsed.hash)return '';
+    if(h==='ashdi.vip' && /^https:\/\/uafilm\.online\/movie\/[a-z0-9-]+$/.test(ref)){
+      var parent=url(ref);
+      if(!parent)return '';
+      params=[['site','uafilm.online'],['path',new w.URL(parent).pathname],['identity','1'],['embed',u]];
+      return route();
+    }
+    var key='',expected=[];
+    if(h==='uafilm.online'&&parsed.pathname==='/search'){key='q';expected=['q'];}
+    else if(h==='filmix.gg'&&parsed.pathname==='/api/v2/suggestions'){key='search_word';expected=['search_word'];}
+    else if(catalog&&parsed.pathname==='/index.php'&&/[?&](?:do=search(?:&|$)|subaction=search(?:&|$)|story=)/.test(parsed.search)){key='story';expected=['do','subaction','story'];}
+    if(key){
+      var title=searchTitle(key,expected);
+      if(title===null)return '';
+      params.push(['title',title]);
+      if(key==='story'&&/^(?:uaserials\.my|eneyida\.tv|kinotron\.tv|uakino\.eu)$/.test(h))params.push(['section','1']);
+      return route();
+    }
+    params.push(['path',path]);
+    if(h==='uafilm.online')params.push(['identity','1']);
+    return route();
   }
   function busy(title,back,task,view,owner,instant) {
     var active=true,pending=[],onStop=[],button=entry('Скасувати','Повернутися назад',cancel);
@@ -1134,6 +1170,7 @@
         if(web){
           // Media goes directly to the player host. Never forward account data or arbitrary URLs.
           var reqURL=mediaUrl(u,u)?u:catalogRequest(u,ref);
+          if(!reqURL){done('Неприпустимі параметри запиту');return;}
           net.open('GET',reqURL,true);
           net.timeout=ms;
           net.withCredentials=false;
@@ -1394,12 +1431,29 @@
     });
     return catalog;
   }
+  function safeImage(raw){
+    var u=url(raw);
+    if(!u)return '';
+    var parsed=new w.URL(u),h=parsed.hostname;
+    // TMDB and the explicitly supported image mirrors in Lampa.
+    // Never accept a catalogue-supplied arbitrary absolute image origin.
+    if(h==='image.tmdb.org'||h==='imagetmdb.com'||/^(?:nl|de|pl)\.imagetmdb\.com$/.test(h)||
+      h==='imagetmdb.cub.red'||h==='imagetmdb.cub.watch'){
+      return /^\/t\/p\//.test(parsed.pathname)?u:'';
+    }
+    return h==='lampa.byskaz.ru'&&/^\/tmdb\/img\/t\/p\//.test(parsed.pathname)?u:'';
+  }
   function imagePath(path,size){
     if(!path||typeof path!=='string')return '';
-    if(/^https?:\/\//i.test(path))return path;
-    if(!/^\/[\w.\/-]+$/.test(path))return '';
-    try{if(Lampa.TMDB && Lampa.TMDB.image)return Lampa.TMDB.image('t/p/'+size+path);}catch(ignore){}
-    return 'https://image.tmdb.org/t/p/'+size+path;
+    if(/^https?:\/\//i.test(path))return safeImage(path);
+    if(!/^\/(?!\/)[\w.\/-]+$/.test(path)||/\/(?:\.|\.\.)(?:\/|$)/.test(path))return '';
+    try{
+      if(Lampa.TMDB&&Lampa.TMDB.image){
+        var image=safeImage(Lampa.TMDB.image('t/p/'+size+path));
+        if(image)return image;
+      }
+    }catch(ignore){}
+    return safeImage('https://image.tmdb.org/t/p/'+size+path);
   }
   function picture(el,paths){
     var n=0;
@@ -4158,12 +4212,12 @@
           var preferred=lite?liteFormat(available,sizes):max?bestFormat(available,sizes):'';
           // Retain the master when there is no confirmed standalone rendition
           // (including HLS with separate audio or subtitles).
-          function automatic(){
+          function playDefault(){
             play(preferred?available[preferred]:n.url,preferred||undefined,lite,max);
           }
-          if(!ask)return automatic();
+          if(!ask)return playDefault();
           var keys=Object.keys(available).sort(function(a,b){return formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10);});
-          var rows=[entry('▶  Відтворити',preferred?(lite?'Lite':'Максимальна')+' · '+qualityLabel(formatTier(preferred,sizes)):(warning||(lite&&keys.length?'Lite · немає якості в межах '+liteCap()+'p · Авто':'Авто · '+domain(p.base))),automatic)];
+          var rows=[entry('▶  Відтворити',preferred?(lite?'Lite':'Максимальна')+' · '+qualityLabel(formatTier(preferred,sizes)):(warning||(lite&&keys.length?'Lite · немає якості в межах '+liteCap()+'p · Авто':'Авто · '+domain(p.base))),playDefault)];
           keys.forEach(function(k){
             var size=sizes[k],tier=size&&qualityClass(size),actual=parseInt(k,10);
             var label=tier&&tier!==actual?qualityLabel(tier):k;
