@@ -483,3 +483,59 @@ for(const mode of ['web','android']){
     catch(e){console.error('FAIL',mode,'catalogue hint',scenario,e);process.exitCode=1;}
   }
 }
+
+// A catalogue suffix is not part of the title for a clearly marked season.
+// Bare numbers and mismatched years still cannot establish identity.
+for(const mode of ['web','android'])for(const variant of ['ordinal','dash','spacedDash','underscore','dot','bare','wrongYear']){
+  const suffix={ordinal:'7-й сезон',dash:'Сезон-7',spacedDash:'Сезон - 7',underscore:'Сезон_7',dot:'Сезон.7',bare:'7',wrongYear:'7-й сезон'}[variant];
+  const a=newApp(mode,'tvCatalogueSeasonSuffix',o=>{
+    if(o.q){o.ok(result('short-img',1,title+' '+suffix,variant==='wrongYear'?'2021':'2023'));return true;}
+    o.ok(direct(1));return true;
+  },{number_of_seasons:9});
+  try{
+    a.open();
+    const ok=variant!=='bare'&&variant!=='wrongYear';
+    assert.equal(a.$('.sv-tile').length,ok?1:0,a.$('.sv-note').text());
+    if(ok){
+      assert.equal(a.$('.sv-tabs [aria-selected=true]').attr('data-season'),'7');
+      assert(!a.$('[data-season="7"]').hasClass('sv-season-unknown'));
+      assert.equal(a.calls.filter(o=>!o.q).length,1);
+    }else assert.equal(a.calls.filter(o=>!o.q).length,0);
+    console.log('PASS catalogue season title suffix',mode,variant);
+  }finally{a.close();}
+}
+
+// Klon series failures use the same exact-season recovery as other
+// providers. An explicit 403 must be visible and never retried automatically.
+for(const mode of ['web','android'])for(const same of [true,false]){
+  const a=newApp(mode,'tvKlonDenied',o=>{
+    if(o.host==='uaserials.my'){
+      if(o.q)o.ok(result('short-img',1,title,'2023 · '+(same?'7':'1')+' сезон'));
+      else o.ok(direct(1));return true;
+    }
+    if(o.host==='klonua.com'){
+      if(o.q)o.ok(result('card-link__style',2,title,'2023 · 7 сезон'));
+      else o.ok('<iframe src="https://ashdi.vip/serial/123"></iframe>');return true;
+    }
+    if(o.host==='ashdi.vip'){o.fail(403);return true;}
+  });
+  try{
+    enable(a,'kl');a.open();
+    a.enter('.sv-source');
+    const row=a.menu.items.find(x=>x.subtitle.includes('Klon UA'));
+    assert(row,'Klon catalogue match');a.menu.onSelect(row);
+    assert.match(a.$('.sv-note').text(),/HTTP 403/);
+    const count=()=>a.calls.filter(o=>o.host==='ashdi.vip').length;
+    const before=count();assert(before>0);
+    const shortcut=a.$('.sv-switch').text();
+    if(same){
+      assert.match(shortcut,/Перевірити · UASerials/);
+      a.enter('.sv-switch');
+      assert.equal(provider(a),'UASerials');
+      assert.equal(a.$('.sv-tile').length,1);
+      assert.equal(a.$('.sv-tabs [aria-selected=true]').attr('data-season'),'7');
+    }else assert(!shortcut.includes('UASerials'));
+    assert.equal(count(),before);assert.equal(a.played.length,0);
+    console.log('PASS Klon series denied and distinct season recovery',mode,same);
+  }finally{a.close();}
+}
