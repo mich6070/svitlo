@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.34 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.35 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.34';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.35';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -261,7 +261,7 @@
     }else if(/^[1-9]\d{0,2}$/.test(total)){
       row.total=+total;row.season='';
     }else if(!row.season){
-      row.season=find(/(?:^|\D)(\d{1,3})\s*(?:сезон|season)/i,text)||
+      row.season=String(seasonNo(text)||'')||find(/(?:^|\D)(\d{1,3})\s*(?:сезон|season)/i,text)||
         find(/(?:сезон|season)\s*[:№]?\s*(\d{1,3})(?!\d)/i,text);
     }
     var quality=attr('data-quality')+' '+(info||'');
@@ -454,10 +454,15 @@
     return !!(card.first_air_date||card.original_name||card.seasons||card.media_type==='tv');
   }
   // Partial matches are useful in the manual picker, never for unattended selection.
-  function matchTitle(value){
-    return norm(String(value||'').replace(/\s*[(\[]((?:19|20)\d{2})[)\]]\s*$/,'')
+  function matchTitle(value,series){
+    var text=String(value||'').replace(/\s*[(\[]((?:19|20)\d{2})[)\]]\s*$/,'')
       .replace(/\s+[(\[]?\d{1,3}(?:\s*[-–—]\s*\d{1,3})?\s*(?:сезон(?:и|ів|ы|ов)?|seasons?)[)\]]?\s*$/i,'')
-      .replace(/\s+[(\[]?(?:сезон[иы]?|seasons?)\s*[:№]?\s*\d{1,3}(?:\s*[-–—]\s*\d{1,3})?[)\]]?\s*$/i,''));
+      .replace(/\s+[(\[]?(?:сезон[иы]?|seasons?)\s*[:№]?\s*\d{1,3}(?:\s*[-–—]\s*\d{1,3})?[)\]]?\s*$/i,'');
+    // Keep catalogue title suffixes consistent with seasonNo(), but only
+    // for series identity. Don't broaden film-title matching.
+    if(series)text=text.replace(/\s+[(\[]?\d{1,3}(?:\s*[-‑–—]?\s*(?:ий|ій|й))?\s*[-‑–—._]?\s*(?:сезон|season)[)\]]?\s*$/i,'')
+      .replace(/\s+[(\[]?(?:сезон|season)\s*[:№#._\-‑–—]?\s*\d{1,3}[)\]]?\s*$/i,'');
+    return norm(text);
   }
   // Use the alternatives already supplied by Lampa. No extra TMDB credentials.
   function titleSet(card){
@@ -487,21 +492,21 @@
     local.concat(preferred,rest).forEach(function(v){add(v,true);});
     return list;
   }
-  function titleKeys(value){
+  function titleKeys(value,series){
     var text=clean(value).replace(/\s+(?:дивитись|дивитися|переглянути)(?:\s+онлайн)?\s*$/i,'');
-    var key=matchTitle(text),joined=matchTitle(text.replace(/([a-zа-яіїєґ])[-\u2010\u2011](?=[a-zа-яіїєґ])/ig,'$1'));
+    var key=matchTitle(text,series),joined=matchTitle(text.replace(/([a-zа-яіїєґ])[-\u2010\u2011](?=[a-zа-яіїєґ])/ig,'$1'),series);
     return key!==joined?[key,joined]:[key];
   }
   function titleMeta(card){
     var labels=titleSet(card),keys=[],normalized=labels.map(norm).filter(Boolean);
-    labels.forEach(function(label){keys=keys.concat(titleKeys(label));});
+    labels.forEach(function(label){keys=keys.concat(titleKeys(label,isSeries(card)));});
     return {labels:labels,keys:keys,normalized:normalized,hints:normalized.map(accentHint),spellings:normalized.map(spellingHint)};
   }
   function named(r,card,meta){
     var keys=(meta||titleMeta(card)).keys;
     return [r.label,r.alt].some(function(v){
       return String(v||'').split(/\s+\/\s+|•/).some(function(t){
-        return titleKeys(t).some(function(k){return k&&keys.indexOf(k)!==-1;});
+        return titleKeys(t,isSeries(card)).some(function(k){return k&&keys.indexOf(k)!==-1;});
       });
     });
   }
@@ -515,12 +520,12 @@
       if(r.guide||r.indexed||r.announcement||!trusted(r,card,meta)||(!(cy&&r.year===cy)&&idMatch(r,card)!==1))return;
       [r.label,r.alt].forEach(function(v){
         String(v||'').split(/\s+\/\s+|•/).forEach(function(part){
-          var label=clean(part),key=matchTitle(label);
+          var label=clean(part),key=matchTitle(label,isSeries(card));
           if(!key||label.length>100||label.length<3||
             !/[а-яіїєґ]/i.test(label)||/https?:|[<>]|\bwww\.|[\/\\]|(?:дивитись|дивитися|онлайн|режисерськ|режиссерск|розширена версія|сезон|серія)/i.test(label)||
             known.indexOf(key)!==-1||seen[':'+key])return;
           // Match normalization must not be weaker for a search hint.
-          var keys=titleKeys(label);
+          var keys=titleKeys(label,isSeries(card));
           if(known.some(function(k){return keys.indexOf(k)!==-1;}))return;
           seen[':'+key]=true;
           if(out.length<6)out.push({title:label,source:r.site.name});
@@ -3823,12 +3828,14 @@
       }
       function failed(msg) {
         if(view&&!isSeries(card)&&(!webPlayerAllowed()||r.loginRequired))return nativeFilmFailure(msg);
-        if(r.site.id==='kl'){
+        // Film-only suggestions must not swallow the series failure path.
+        // For a series use the exact-title/season candidate logic below.
+        if(r.site.id==='kl'&&!isSeries(card)){
           var other=sameFilm(r).filter(function(v){return !history[v.site.id];}),pick=other[0],shortcut=null;
           if(pick)shortcut=entry('Дивитися · '+pick.site.name,pick.label+' · '+pick.year,function(){
             loadItem(pick);
           });
-          var why=alternative?'Klon UA не надав прямого відео для плеєра Lampa.':'Klon UA · '+msg;
+          var why=alternative?'Klon UA не надав прямого відео для плеєра Lampa. '+msg:'Klon UA · '+msg;
           if(view)return view.problem(why,r,alternative,shortcut);
           var opts=shortcut?[shortcut]:[];
           opts.push(entry('Інші джерела','Повернутися до збігів',show),entry('Повторити спробу',r.label,function(){loadItem(r);}),entry('Відкрити сайт у браузері',domain(r.href),page));
