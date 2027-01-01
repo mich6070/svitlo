@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.37 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.38 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.37';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.38';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -54,6 +54,7 @@
     // Keep the small festive icon independent of larger card transitions.
     $(w.document.documentElement).toggleClass('sv-holiday-animate',!liteMode()&&isOn('holiday_motion',inBrowser()));
   }
+  var defaultGateway='svua.tiledpond32.chatgpt.site';
   var sites = [
     ['us','UASerials','uaserials.my','a.short-img, a.short-item, a.short-link'],
     ['en','Енеїда','eneyida.tv','a.short_title, .short_title a'],
@@ -594,7 +595,7 @@
     var stripped=String(row.label||'').replace(/\s+\d{1,2}\s*:\s*(?=\S)/,': ');
     return stripped!==row.label&&norm(stripped)===norm(card.title);
   }
-  function verifyFilm(row,html,card){
+  function verifyFilm(row,html,card,strictOriginal){
     var us=row.site.id==='us',root=doc(html),canonical=root.querySelector('link[rel="canonical"]');
     if(!canonical||!sameCanonical(canonical.getAttribute('href'),row.href,row.site))return false;
     var title=txt(root,'title'),heading=txt(root,us?'h1 [itemprop="name"]':'h1');
@@ -606,7 +607,7 @@
     var ids={imdb:imdb||(row.ids||{}).imdb,tmdb:(row.ids||{}).tmdb};
     var proof={ids:ids,alt:original,label:row.label,year:y,kind:'movie',href:row.href};
     if(!trusted(proof,card))return false;
-    if(numberedTitle(row,card)&&idMatch(proof,card)!==1&&(!card.original_title||norm(original)!==norm(card.original_title)))return false;
+    if((strictOriginal||numberedTitle(row,card))&&idMatch(proof,card)!==1&&(!card.original_title||norm(original)!==norm(card.original_title)))return false;
     row.year=y;row.ambiguousYear=false;row.alt=original||row.alt;row.ids=ids;row.kind='movie';row.checkedPage=html;row.verified=true;
     var quality=txt(root,'.fquality');
     if(resolution(quality)){row.height=resolution(quality);row.classHeight=qualityClass(quality);}
@@ -907,7 +908,7 @@
   }
   // A recovery callback belongs to exactly one leaf (episode and audio choice).
   // Only Lampa calls it on a fatal video error. No probes or additional sessions.
-  function fallbackFor(item,leaf,formats,keepAudio,sizes,liteAuto){
+  function fallbackFor(item,leaf,formats,keepAudio,sizes,liteAuto,maxAuto){
     if(!isOn('reserve',true))return;
     var backups=leaf.backups||{},keys=Object.keys(formats||{}),used={},attempts=0;
     if(!Object.keys(backups).length&&!keys.length)return;
@@ -920,7 +921,7 @@
         if(backups[u].indexOf(active)<0)return false;
         origin=u;return true;
       });
-      keys.forEach(function(k){if(formats[k]===origin)height=liteAuto?formatTier(k,sizes):parseInt(k,10);});
+      keys.forEach(function(k){if(formats[k]===origin)height=liteAuto||maxAuto?formatTier(k,sizes):parseInt(k,10);});
       // Do not silently climb above the Lite cap after choosing a known rendition.
       var limited=liteAuto&&height>0&&height<=liteCap();
       function add(u){
@@ -928,15 +929,17 @@
       }
       (backups[origin]||[]).forEach(add);
       // For a separate audio group, a bare video rendition may be silent.
-      if(master&&!limited)add(leaf.url);
+      if(master&&!limited&&!maxAuto)add(leaf.url);
       if(!keepAudio){
         keys.sort(function(a,b){
-          return limited?formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10):parseInt(b,10)-parseInt(a,10);
+          return limited||maxAuto?formatTier(b,sizes)-formatTier(a,sizes)||parseInt(b,10)-parseInt(a,10):parseInt(b,10)-parseInt(a,10);
         }).forEach(function(k){
-          var tier=limited?formatTier(k,sizes):parseInt(k,10);
-          if(limited?(tier>0&&tier<=height&&tier<=liteCap()):(!height||tier<height))add(formats[k]);
+          var tier=limited||maxAuto?formatTier(k,sizes):parseInt(k,10);
+          if(limited||maxAuto?(tier>0&&tier<=height&&(!limited||tier<=liteCap())):(!height||tier<height))add(formats[k]);
         });
       }
+      // In Max mode try the best remaining known variant before adaptive HLS.
+      if(master&&maxAuto&&!limited)add(leaf.url);
       if(!queue.length)return;
       attempts++;
       var next=queue[0],name=keys.filter(function(k){return formats[k]===next;})[0];
@@ -948,7 +951,7 @@
       resume(next);
     };
   }
-  function qualityMenu(formats,chosen,explicit,sizes,liteAuto){
+  function qualityMenu(formats,chosen,explicit,sizes,protectChoice){
     if(!formats||Object.keys(formats).length<2)return;
     var keys=Object.keys(formats),cropped=keys.some(function(k){
       return sizes&&sizes[k]&&formatTier(k,sizes)!==resolution(k);
@@ -958,7 +961,7 @@
     if(explicit&&Lampa.Player&&typeof Lampa.Player.getUrlQuality==='function'){
       try{forced=Lampa.Player.getUrlQuality(formats,false);}catch(ignore){}
     }
-    if(cropped||liteAuto||(forced&&forced!==chosen)){
+    if(cropped||protectChoice||(forced&&forced!==chosen)){
       var labelled={};
       keys.forEach(function(k){
         var size=sizes&&sizes[k],tier=formatTier(k,sizes),label='Якість '+k;
@@ -1073,6 +1076,12 @@
   function inBrowser(){
     return !(w.AndroidJS && typeof w.AndroidJS.httpReq==='function' && (!Lampa.Platform || !Lampa.Platform.is || Lampa.Platform.is('android')));
   }
+  function gatewayHost(){
+    var raw=String(get('gateway_host','')||'').trim().toLowerCase();
+    if(!raw)return defaultGateway;
+    var d=raw.replace(/^https:\/\//,'').replace(/\/$/,'');
+    return publicHost(d)?d:'';
+  }
   function catalogRequest(u,ref) {
     u=url(u);
     if(!u)return '';
@@ -1080,7 +1089,9 @@
     if(!catalog && players.indexOf(h)<0)return u;
     var parsed=new w.URL(u),path=parsed.pathname+parsed.search,params=[['site',h]];
     function route(){
-      return 'https://svua.tiledpond32.chatgpt.site/v1/catalog?'+params.map(function(pair){
+      var gateway=gatewayHost();
+      if(!gateway)return '';
+      return 'https://'+gateway+'/v1/catalog?'+params.map(function(pair){
         return encodeURIComponent(pair[0])+'='+encodeURIComponent(pair[1]);
       }).join('&');
     }
@@ -1152,6 +1163,12 @@
       var web=inBrowser(),net=web ? new w.XMLHttpRequest() : new Lampa.Reguest(),sent=false,token={net:net},ms=(domain(u)==='zetvideo.net'||domain(u)==='ashdi.vip')?18000:(web?12000:8500);
       if(limit)ms=Math.min(ms,limit);
       pending.push(token);
+      function httpError(status,relay,body){
+        var reason='',upstream=!relay||body==='Catalogue HTTP '+status;
+        if(status===403)reason=upstream||body==='Access limited'?'origin_blocked':'gateway_403';
+        if(status===502||status===503||status===504)reason=upstream?'origin_5xx':'gateway_'+status;
+        done(status===422&&web?'Інший формат плеєра':'HTTP '+status,'',reason);
+      }
       function done(err,raw,reason) {
         if(!active||sent)return;
         sent=true; clearTimeout(token.timer);
@@ -1170,19 +1187,13 @@
         if(web){
           // Media goes directly to the player host. Never forward account data or arbitrary URLs.
           var reqURL=mediaUrl(u,u)?u:catalogRequest(u,ref);
-          if(!reqURL){done('Неприпустимі параметри запиту');return;}
+          if(!reqURL){done(gatewayHost()?'Неприпустимі параметри запиту':'Перевір домен шлюзу');return;}
           net.open('GET',reqURL,true);
           net.timeout=ms;
           net.withCredentials=false;
           net.onload=function(){
             if(net.status===200)done('',net.responseText);
-            else if(net.status===403){
-              // Only trust the fixed v21 markers on our own catalogue route.
-              // An unmarked 403 could be generated before the worker is reached.
-              var relay=reqURL!==u,body=net.responseText;
-              var upstream=body==='Catalogue HTTP 403'||body==='Access limited';
-              done('HTTP 403','',relay&&!upstream?'gateway_403':'origin_blocked');
-            }else done(net.status===422?'Інший формат плеєра':'HTTP '+net.status);
+            else httpError(net.status,reqURL!==u,net.responseText);
           };
           net.onerror=function(){done('Мережева помилка браузера');};
           net.ontimeout=function(){done('Тайм-аут');};
@@ -1193,7 +1204,8 @@
         var headers={'Accept-Language':'uk-UA,uk;q=0.9,en;q=0.7'};
         if(ref&&url(ref))headers.Referer=ref.split(/[?#]/)[0];
         net[typeof net['native']==='function'?'native':'silent'](u,function(x){done('',x);},function(e){
-          done(e&&Number(e.status)?'HTTP '+Number(e.status):'Мережа або обмеження сайту');
+          if(e&&Number(e.status))httpError(Number(e.status),false,'');
+          else done('Мережа або обмеження сайту');
         },false,{dataType:'text',headers:headers});
       }catch(e){if(sent)throw e;done('Помилка запиту');}
     }
@@ -2896,7 +2908,7 @@
   var catalogueCache=[],catalogueHealth=[];
   // A bounded, session-only cooldown for the catalogue transport. Do not
   // generalize a title/player error to the whole provider or to another device.
-  function healthKey(s){return JSON.stringify([inBrowser(),s.id,host(s)]);}
+  function healthKey(s){return JSON.stringify([inBrowser()?gatewayHost():null,s.id,host(s)]);}
   function healthSlot(key){
     var now=Date.now();
     catalogueHealth=catalogueHealth.filter(function(slot){return slot.until>now;});
@@ -2915,7 +2927,7 @@
     if(catalogueHealth.length>32)catalogueHealth.length=32;
   }
   function catalogueKey(s,title){
-    return JSON.stringify([inBrowser(),s.id,host(s),title]);
+    return JSON.stringify([healthKey(s),title]);
   }
   function cachedRows(key,value,ttl){
     var now=Date.now(),cap=liteMode()?16:40,budget=cap===16?192000:480000,copy=function(r){
@@ -2964,12 +2976,16 @@
     if(!rec){
       if(statOrder.length>=32)delete catalogueStats[statOrder.shift()];
       statOrder.push(key);
-      rec=catalogueStats[key]={ok:0,fail:0,streak:0};
+      rec=catalogueStats[key]={ok:0,fail:0,streak:0,gateway:0,gatewayStreak:0};
     }
     rec.err=err||'';
     rec.reason=reason||(err==='HTTP 403'||err==='Сайт обмежив доступ'?'origin_blocked':'');
-    if(!err){rec.ok++;rec.streak=0;}
-    else if(rec.reason==='origin_blocked'){rec.fail++;rec.streak++;}
+    if(!err){rec.ok++;rec.streak=0;rec.gatewayStreak=0;}
+    else if(rec.reason==='origin_blocked'||rec.reason==='origin_5xx'){
+      rec.fail++;rec.streak++;rec.gatewayStreak=0;
+    }else if(/^gateway_/.test(rec.reason)){
+      rec.gateway++;rec.gatewayStreak++;
+    }
     return rec;
   }
   function catalogueAddress(s,base,title){
@@ -3357,6 +3373,7 @@
           if(rec){
             if(rec.reason)detail+=' · '+rec.reason;
             detail+=' · Успіхів '+rec.ok+' · Відмов '+rec.fail+' · Поспіль '+rec.streak;
+            if(rec.gateway)detail+=' · Шлюз '+rec.gateway+' · Поспіль '+rec.gatewayStreak;
           }
           rows[s.order]=entry(s.name,detail,sources);
         }
@@ -3740,13 +3757,22 @@
                     if(row.announcement||conflict(row,card)||!/^\/(?:[a-z0-9-]+\/){0,3}\d{1,12}-[a-z0-9_-]+\.html$/i.test(row.href.slice(8+d.length)))return false;
                     return (!row.year&&named(row,card,cardMeta))||numberedTitle(row,card);
                   });
+                  // A year suffix only selects a detail page to check. It is
+                  // never release metadata, even for an exact title match.
+                  var multiple=s.id==='us'&&pending.length>1;
+                  if(multiple){
+                    var suffix='-'+cardYear+'.html';
+                    pending=pending.filter(function(row){
+                      return !row.year&&named(row,card,cardMeta)&&row.href.slice(-suffix.length)===suffix;
+                    });
+                  }
                   if(pending.length===1){
                     checked=true;
                     var check=pending[0];
                     return request(check.href,'https://'+d+'/',function(problem,html){
                       if(closed)return;
                       if(problem){check.issue='Картка · '+problem;return complete(s,problem,all,false,'Картка');}
-                      try{verifyFilm(check,html,card);}catch(ignore){}
+                      try{verifyFilm(check,html,card,multiple);}catch(ignore){}
                       finishSite();
                     });
                   }
@@ -4347,7 +4373,7 @@
             // maximum rendition. Preserve the manually selectable variants.
             var menuFormats=qualityMenu(qualities,item.url,selectedKey&&qualities&&qualities[selectedKey],dimensions,auto||!!(maxAuto&&selectedKey));
             if(menuFormats)item.quality=menuFormats;
-            fallbackFor(item,x,qualities,x===n&&separateAudio,dimensions,auto);
+            fallbackFor(item,x,qualities,x===n&&separateAudio,dimensions,auto,!!(maxAuto&&selectedKey));
             if(ep){item.season=season||1;item.episode=ep;}
             if(Lampa.Timeline && Lampa.Timeline.view && Lampa.Utils && Lampa.Utils.hash){
               try{item.timeline=timelineFor(card,item.season,ep,label,true);}catch(ignore){}
@@ -4487,9 +4513,9 @@
   }
   function settings() {
     if(!Lampa.SettingsApi)return;
-    var api=Lampa.SettingsApi,id='svitlo_beta';
-    api.addComponent({component:id,name:'Світло UA β',icon:icon});
-    function add(param,name,description){api.addParam({component:id,param:param,field:{name:name,description:description}});}
+    var api=Lampa.SettingsApi,componentId='svitlo_beta';
+    api.addComponent({component:componentId,name:'Світло UA β',icon:icon});
+    function add(param,name,description){api.addParam({component:componentId,param:param,field:{name:name,description:description}});}
     add({name:prefix+'ku_auto',type:'trigger',default:true},'Новинки KinoUkr в автопошуку','Для новинок увімкнено типово. Назву й рік перевіряємо за карткою. Потрібно увімкнути джерело KinoUkr.');
     add({name:prefix+'reserve',type:'trigger',default:true},'Автоматичний резерв','Усі ввімкнені джерела з точним збігом. Дублікати не витрачають спробу. При помилці штатного плеєра до двох запасних адрес того самого відео.');
     add({name:prefix+'play_engine',type:'select',values:{lampa:'Вбудований Lampa',android:'Android'},default:'lampa'},'Плеєр Світло UA',androidPlayerAvailable()?'Android використовує штатний механізм застосунку. Відкладені серії вибирай у картці.':'Android доступний лише в сумісному застосунку Android TV. Тут використовується Lampa.');
@@ -4503,6 +4529,7 @@
     add({name:prefix+'quality_policy',type:'select',values:{max:'Максимальна доступна',adaptive:'Автоматична плеєра'},default:'max'},'Автоматична якість','У звичайному режимі вибирає найвищу підтверджену якість або залишає автоматичний вибір плеєру. Lite має власну межу; обмеження джерела не змінюються.');
     add({name:prefix+'ask',type:'trigger',default:true},'Запитувати якість','Світло UA β '+version+' · Ручний вибір або автоматична якість за налаштуванням.');
     add({name:prefix+'info',type:'button'},'Режим · '+(inBrowser()?'Браузер':'Android TV'),inBrowser()?'Пошукові запити та сторінки обробляє сервер Світло UA β. Відео йде безпосередньо з джерела.':'Прямі запити з пристрою до джерел.');
+    if(inBrowser())add({name:prefix+'gateway_host',type:'input',values:'',default:'',placeholder:defaultGateway},'Шлюз вебверсії · домен','Лише власний довірений HTTPS-домен із /v1/catalog. Шлюз отримує назви пошуку та адреси сторінок. Порожнє поле повертає '+defaultGateway);
     add({name:prefix+'collections',type:'trigger',default:true},'Фільмові колекції','Попередні та наступні частини за даними TMDB. У Lite відкриваються за натисканням.');
     add({name:prefix+'tiles',type:'trigger',default:true},'Картки серій','Вимкни, щоб повернути попереднє меню списком.');
     sites.forEach(function(s) {

@@ -76,10 +76,17 @@ function checkSwitch(){
     let sticky='lampa';
     player.runas=mode=>{sticky=mode;};
     player.play=item=>{if(sticky)item.launch_player=sticky;play(item);};
+    const progress=new Map();
+    a.w.Lampa.Timeline.view=hash=>({hash,percent:progress.get(hash)||0,handler(p){progress.set(hash,p);}});
     a.prefs.svitlo_beta_play_engine='android';
     a.open();a.enter('.sv-tile');a.pick('720');assert.equal(a.played[0].launch_player,'android');assert.equal(sticky,'');
+    // Simulate a position reported by the host app. No position is inferred on launch.
+    assert.equal(a.played[0].timeline.percent,0);
+    a.played[0].timeline.handler(37);
     sticky='android';a.prefs.svitlo_beta_play_engine='lampa';
     a.enter('.sv-tile');a.pick('720');assert.equal(a.played[1].launch_player,'lampa');
+    assert.equal(a.played[1].timeline.hash,a.played[0].timeline.hash);
+    assert.equal(a.played[1].timeline.percent,37);
   }finally{a.close();}
 }
 function checkLateProbe(mode){
@@ -350,7 +357,12 @@ function fullQuality(mode,kind,ask){
     const expected={direct:'4k.mp4',hls:'wide4k.m3u8',audio:'master.m3u8',subtitles:'master.m3u8',adaptive:'hd.mp4'}[kind];
     assert.equal(item.url,media+expected);
     if(kind==='audio'||kind==='subtitles')assert(!item.quality);
-    if(kind==='direct'||kind==='hls')assert(Object.values(item.quality).includes(media+expected));
+    if(kind==='direct'||kind==='hls'){
+      assert(Object.values(item.quality).includes(media+expected));
+      const changed=[];
+      for(let i=0;i<3;i++)item.error(item,url=>changed.push(url));
+      assert.deepEqual(changed,(kind==='direct'?['hd.mp4','low.mp4']:['full.m3u8','hd.m3u8']).map(x=>media+x));
+    }
   }finally{a.close();}
 }
 function fullPlaylist(mode){
