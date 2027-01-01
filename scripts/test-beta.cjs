@@ -6,7 +6,7 @@ const read=name=>fs.readFileSync(path.join(__dirname,'../docs',name),'utf8');
 const beta=read('beta.js'), stable=read('ua.js');
 require('acorn').parse(beta,{ecmaVersion:5});
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const screens=['filmResume','filmDone','filmBadges','subtitles','hlsUk','hlsSubs','voiceMemory','voiceReorder','voiceRecovery','voiceMissing','otherCard','remember','rememberDisabled','forget','seasonProgress'];
+const screens=['filmResume','filmDone','filmBadges','subtitles','hlsUk','hlsSubs','voiceMemory','voiceSeasonMemory','voiceReorder','voiceRecovery','voiceMissing','otherCard','remember','rememberDisabled','forget','seasonProgress'];
 async function test(web,scenario){
   const dom=new JSDOM('<div id="page"><div class="buttons--container"><div class="view--torrent"></div></div></div>',{runScripts:'outside-only',url:'https://lampa.example.org/'});
   const w=dom.window, $=w.$=require('jquery')(w);
@@ -94,7 +94,11 @@ async function test(web,scenario){
           {title:'S03E06',file:'[1080p]'+media+'ua6.mp4 or '+media+'ua6mirror.mp4,[720p]'+media+'ua6lo.mp4'}
         ];
         if(rerun&&scenario==='voiceReorder')voices.unshift({title:'Студія 2',folder});
-        return ok('file:'+JSON.stringify([{title:'Сезон 3',folder:voices}]));
+        const seasons=[{title:'Сезон 3',folder:voices}];
+        if(scenario==='voiceSeasonMemory')seasons.push(
+          {title:'Сезон 4',folder:[voices[0]]},
+          {title:'Сезон 5',folder:[voices[0],voices[1]]});
+        return ok('file:'+JSON.stringify(seasons));
       }
       if(scenario.startsWith('hls'))return ok('file:"'+media+'master.m3u8"');
       if(scenario==='filmBadges'||scenario==='subtitles'){
@@ -188,6 +192,13 @@ async function test(web,scenario){
         enter('.sv-voice');pick('Українська');
         assert.equal($('.sv-audio').length,2);
         assert(!/example|Українська|https/.test(JSON.stringify(prefs.svitlo_beta_titles)));
+        if(scenario==='voiceSeasonMemory'){
+          enter('[data-season="4"]');assert.equal($('.sv-audio').length,0);
+          enter('[data-season="5"]');assert.equal($('.sv-audio').length,2);
+          assert($('.sv-voice').text().includes('Українська'));
+          enter('[data-season="3"]');assert.equal($('.sv-audio').length,2);
+          view.destroy();view.destroy();assert.equal($('.sv27').length,0);return;
+        }
         reopen();
         assert($('.sv-voice').text().includes('Українська'));assert.equal($('.sv-audio').length,2);
         enter('.sv-voice');pick('Dual');assert.equal($('.sv-audio').length,0);

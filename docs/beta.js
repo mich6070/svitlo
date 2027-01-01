@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.30 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.31 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.30';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.31';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -300,13 +300,18 @@
   function filmixResults(site,base,body){
     var posts=JSON.parse(body).posts,seen={},list=[];
     if(!Array.isArray(posts))throw new Error('format');
+    function label(v){return typeof v==='string'?clean(v):'';}
     posts.slice(0,20).forEach(function(x){
-      if(!x)return;
-      var link=url(x.link||x.url,base),title=clean(x.title||x.original_name);
+      if(!x||typeof x!=='object'||Array.isArray(x))return;
+      // Catalogue responses use several names for the original title. Only
+      // accept explicit card links, never infer a playback URL from an ID.
+      var original=label(x.original_name)||label(x.original_title)||label(x.orig_title);
+      var raw=typeof x.link==='string'?x.link:typeof x.url==='string'?x.url:'';
+      var link=url(raw,base),title=label(x.title)||original;
       var path=cardPath(link);
       if(!title||!allowed(link,base)||(!filmixPlayPath(path)&&!/^\/(?:[a-z0-9-]+\/){0,3}\d+-[a-z0-9_-]+\.html$/i.test(path))||seen[link])return;
       seen[link]=true;
-      list.push(catalogueFacts({site:site,ids:{imdb:x.imdb_id,tmdb:x.tmdb_id},href:link,label:title,year:year(x.year),alt:clean(x.original_name),season:''},clean(x.quality)));
+      list.push(catalogueFacts({site:site,ids:{imdb:typeof x.imdb_id==='string'?x.imdb_id:undefined,tmdb:typeof x.tmdb_id==='string'||typeof x.tmdb_id==='number'?x.tmdb_id:undefined},href:link,label:title,year:typeof x.year==='string'||typeof x.year==='number'?year(x.year):'',alt:original,season:''},label(x.quality)));
     });
     return list;
   }
@@ -1726,6 +1731,19 @@
     for(var i=0;i<text.length;i++)sum=(sum*31+text.charCodeAt(i))|0;
     return text?String(sum):'';
   }
+  // Match a named audio track across seasons and reordered player lists.
+  // Old saved hashes remain readable; new ones use the actual voice label.
+  function groupVoiceKey(g){return g?voiceKey(g.voice||g.title):'';}
+  function preferredGroup(choices,preference){
+    if(!preference||!preference.voice)return null;
+    var matches=choices.filter(function(g){
+      return groupVoiceKey(g)===preference.voice||voiceKey(g.title)===preference.voice||
+        voiceKey(g.title.replace(/ · Плеєр \d+$/,''))===preference.voice;
+    });
+    var sameHost=preference.player?matches.filter(function(g){return g.host===preference.player;}):[];
+    var pool=sameHost.length?sameHost:matches;
+    return pool.filter(function(g){return g.title===preference.title;})[0]||pool[0]||null;
+  }
   function uaAudio(label){
     var text=clean(label).toLowerCase();
     // The site name and subtitle labels do not identify the selected audio track.
@@ -1947,7 +1965,7 @@
     var collRail=$('<div class="sv-collection-rail"></div>').appendTo(collection);
     var coll=collectionData(card,obj.svCollection),collReady=false,collExpanded=!liteMode(),collBuilt=false,collTried=!!obj.svCollection,collPending=false,collToken=0;
     var collRef=collectionRef(card),collReveal=false,collMessage=obj.svCollection&&!coll?'У даних Lampa немає підтвердженої колекції':'';
-    var selected=Number(obj.svSeason)||Number(get('season_'+card.id,0))||1,chosen='',wanted=Number(obj.svEpisode)||0;
+    var selected=Number(obj.svSeason)||Number(get('season_'+card.id,0))||1,chosen=null,wanted=Number(obj.svEpisode)||0;
     var groups={},info={},metaTasks={},series=isSeries(card);
     var pendingEpisode=0,pendingSeason=0;
     var page=null,channel=null,returnTile=null,backdrop=imagePath(card.backdrop_path,liteMode()?'w780':'w1280');
@@ -2214,8 +2232,8 @@
       menu('Плеєри й озвучення',voices.map(function(g){
         var o=entry(g.title,[g.host,g.items.length+(series?' сер.':' вар.')].filter(Boolean).join(' · '),function(){
           keepEpisode();
-          chosen=g.title;
-          if(page && trusted(page,card))choicesForTitle(card,page.site.id,voiceKey(chosen),g.host);
+          chosen={title:g.title,voice:groupVoiceKey(g),player:g.host};
+          if(page && trusted(page,card))choicesForTitle(card,page.site.id,chosen.voice,g.host);
           draw();
         });
         o.selected=g===channel;return o;
@@ -2250,7 +2268,7 @@
         var defaults=self.sourceDefaults&&self.sourceDefaults();
         if(defaults)opts.push(defaults);
         if(choicesForTitle(card).site)opts.push(entry('Забути вибір для цієї картки','Джерело та озвучення',function(){
-          choicesForTitle(card,'');chosen='';notify('Вибір для цієї картки видалено');restore();
+          choicesForTitle(card,'');chosen=null;notify('Вибір для цієї картки видалено');restore();
         }));
         if(collectionAllowed(card))opts.push(entry('Фільмова колекція',coll?coll.results.length+' част.':collMessage||'Перевірити метадані TMDB',function(){restore();openCollection();}));
         if(self.edit)opts.push(entry('Змінити запит','Пошук за іншою назвою',self.edit));
@@ -2274,7 +2292,7 @@
       if(!alive||!src||!src.site||!page||!isOn(src.site.id,src.site.initial))return;
       if(page!==src && !(src.site.id==='uf'&&extEnabled()))return;
       if(!trusted(src,card)&&!(src.site.id==='uf' && extEnabled()))return;
-      choicesForTitle(card,src.site.id,page===src&&channel?voiceKey(channel.title):'',page===src&&channel?channel.host:'');
+      choicesForTitle(card,src.site.id,page===src&&channel?groupVoiceKey(channel):'',page===src&&channel?channel.host:'');
     };
     function episodeCount(n){
       var t=n%100,d=n%10;
@@ -2384,14 +2402,10 @@
       if(nums.indexOf(String(selected))<0)selected=Number(nums[0]);
       var choices=groups[selected]||[],extras=linked(selected);
       var saved=choicesForTitle(card);
-      if(!chosen && saved.site===page.site.id && saved.voice){
-        var pool=saved.player?choices.filter(function(g){return g.host===saved.player;}):[];
-        var preferredVoice=(pool.length?pool:choices).filter(function(g){
-          return voiceKey(g.title)===saved.voice||voiceKey(g.title.replace(/ · Плеєр \d+$/,''))===saved.voice;
-        })[0]||pool[0];
-        if(preferredVoice)chosen=preferredVoice.title;
-      }
-      channel=choices.filter(function(g){return g.title===chosen;})[0]||choices[0]||null;
+      if(!chosen&&saved.site===page.site.id&&saved.voice)chosen=saved;
+      // A season without the preferred voice may use the first available
+      // variant temporarily. Do not overwrite the in-screen preference.
+      channel=preferredGroup(choices,chosen)||choices[0]||null;
       var items=channel?channel.items.slice():[],directByNum={},linkedByNum={};
       items.forEach(function(x){directByNum[x.num]=true;});
       extras.forEach(function(v){
@@ -2463,7 +2477,7 @@
       if(self.loadSeason)self.loadSeason(selected);
     }
     this.filmOptions=function(r,select){
-      self.loadSeason=null;external=null;page=r;chosen='';selected=1;
+      self.loadSeason=null;external=null;page=r;chosen=null;selected=1;
       var items=r.filmChoices.map(function(option,i){
         return {num:i+1,label:option.label,play:function(back,token){select(option,back,token);}};
       });
@@ -2472,7 +2486,7 @@
     };
     this.display=function(r,found,quality,manual,multiple){
       if(page&&page!==r)keepEpisode();
-      self.loadSeason=null;external=r.score>=75?episodeIndex(card):null;page=r;groups={};chosen='';
+      self.loadSeason=null;external=r.score>=75?episodeIndex(card):null;page=r;groups={};chosen=null;
       multiple=multiple||found.length>1;
       function addPlayer(p){
         function collect(list,path,s,voice){
@@ -2520,7 +2534,7 @@
     };
     this.webIndex=function(r,data,refresh,manual){
       if(page&&page!==r)keepEpisode();
-      external=data;groups={};page=r;chosen='';
+      external=data;groups={};page=r;chosen=null;
       if(manual){channel=null;self.remember(r);}
       var loaded={};
       self.loadSeason=function(sn){
@@ -2656,10 +2670,17 @@
     };
     this.pause=this.stop=function(){running=false;refreshProgress=true;if(self.closeFrame)self.closeFrame(true);};
     this.destroy=function(){
+      if(!alive)return;
+      alive=false;running=false;collToken++;metaTasks={};
       var bus=Lampa.Timeline&&Lampa.Timeline.listener;
       if(bus&&bus.follow&&bus.remove)bus.remove('update',timelineUpdate);
       if(self.stopWatch)self.stopWatch();
-      alive=false;running=false;collToken++;metaTasks={};self.clearExtras();if(self.searchStop)self.searchStop();if(self.closeFrame)self.closeFrame(true);if(self.busyStop)self.busyStop();w.removeEventListener('resize',fit);root.remove();};
+      self.clearExtras();if(self.searchStop)self.searchStop();if(self.closeFrame)self.closeFrame(true);if(self.busyStop)self.busyStop();
+      w.removeEventListener('resize',fit);root.remove();
+      // Release per-screen data even if the host still holds the screen object.
+      groups={};info={};external=null;page=null;channel=null;chosen=null;coll=null;
+      last=returnTile=null;self.loadSeason=null;
+    };
   }
   // Session only. Store parsed catalogue fields, never HTML, player URLs or errors.
   var catalogueCache=[],catalogueHealth=[];
