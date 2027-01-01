@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.27 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.28 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.27';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.28';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -117,6 +117,17 @@
       return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     }):v;
   }
+  // Cross-script spelling is a manual hint, never identity proof. Keep
+  // words/digits intact; do not collapse unrelated titles into a skeleton.
+  var translitLetters={'а':'a','б':'b','в':'v','г':'h','ґ':'g','д':'d','е':'e','є':'ye','ё':'yo','ж':'zh','з':'z','и':'y','і':'i','ї':'yi','й':'i','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'shch','ь':'','ъ':'','ы':'y','э':'e','ю':'yu','я':'ya'};
+  function spellingHint(value){
+    var v=accentHint(value),script=/^[a-z0-9 ]+$/.test(v)&&/[a-z]/.test(v)?'latin':
+      /^[а-яёіїєґ0-9 ]+$/.test(v)&&/[а-яёіїєґ]/.test(v)?'cyrillic':'';
+    if(!script||v.replace(/[^a-zа-яёіїєґ]/g,'').length<5)return null;
+    if(script==='cyrillic')v=v.replace(/[а-яёіїєґ]/g,function(c){return translitLetters[c];});
+    return {script:script,key:v.replace(/kh/g,'h')};
+  }
+  function sameSpelling(a,b){return !!(a&&b&&a.script!==b.script&&a.key===b.key);}
   function find(re,s) {var m=re.exec(s||'');return m ? m[1] : '';}
   function year(s) {return find(/(?:^|\D)((?:19|20)\d{2})(?!\d)/,s);}
   // A number embedded in a title or URL is not release metadata. Reject
@@ -459,7 +470,7 @@
   function titleMeta(card){
     var labels=titleSet(card),keys=[],normalized=labels.map(norm).filter(Boolean);
     labels.forEach(function(label){keys=keys.concat(titleKeys(label));});
-    return {labels:labels,keys:keys,normalized:normalized,hints:normalized.map(accentHint)};
+    return {labels:labels,keys:keys,normalized:normalized,hints:normalized.map(accentHint),spellings:normalized.map(spellingHint)};
   }
   function named(r,card,meta){
     var keys=(meta||titleMeta(card)).keys;
@@ -673,12 +684,14 @@
     meta=meta||titleMeta(card);
     var query=norm(q),names=query?[query].concat(meta.normalized):meta.normalized;
     var hints=(query?[accentHint(query)]:[]).concat(meta.hints||meta.normalized.map(accentHint));
+    var spellings=(query?[spellingHint(query)]:[]).concat(meta.spellings||meta.normalized.map(spellingHint));
     var score=0, cy=year(card.release_date||card.first_air_date||card.year);
     (r.label+' / '+r.alt).split(/\s+\/\s+|•/).forEach(function(part) {
-      var key=norm(part),hint=accentHint(key);
+      var key=norm(part),hint=accentHint(key),spelling=spellingHint(key);
       names.forEach(function(n,i) {
         if(key===n) score=Math.max(score,100);
         else if(hint===hints[i]&&key&&n)score=Math.max(score,70);
+        else if(sameSpelling(spelling,spellings[i]))score=Math.max(score,60);
         else if(key.indexOf(n+' ')===0) score=Math.max(score,65);
         // Match complete normalized words only; e.g. Ліс must not match Лісник.
         else if((' '+key+' ').indexOf(' '+n+' ')!==-1) score=Math.max(score,45);
@@ -1767,6 +1780,79 @@
     var api=Lampa.Api&&Lampa.Api.sources&&Lampa.Api.sources.tmdb;
     return api&&typeof api.get==='function'?api:null;
   }
+  var translationCache=[];
+  function translationKey(card){
+    if(!card||card.source!=='tmdb'||!tmdbId(card.id)||card.adult||card.softcore||
+      (card.media_type&&card.media_type!=='movie'&&card.media_type!=='tv'))return '';
+    try{if(Lampa.ParentalControl&&Lampa.ParentalControl.enabled&&Lampa.ParentalControl.enabled())return '';
+      if(Lampa.Storage&&/^(true|1|on)$/i.test(String(Lampa.Storage.get('parental_control',false))))return '';}catch(ignore){return '';}
+    return (isSeries(card)?'tv/':'movie/')+tmdbId(card.id);
+  }
+  function translationTitles(card,data){
+    var key=translationKey(card);
+    if(!key||!data||tmdbId(data.id)!==tmdbId(card.id)||!Array.isArray(data.translations))return [];
+    var field=key.indexOf('tv/')===0?'name':'title',out=[],seen={},official=[];
+    data.translations.slice(0,200).forEach(function(row){
+      if(!row||!row.data||!/^(uk|en)$/.test(row.iso_639_1||''))return;
+      var label=row.data[field];
+      if(typeof label!=='string'||label.length>180||/[<>\x00-\x1f\x7f]|https?:|^www\./i.test(label))return;
+      var key=norm(label);
+      if(!key)return;
+      official.push({title:clean(label),key:key,priority:row.iso_639_1==='uk'?0:/^(US|GB)$/.test(row.iso_3166_1||'')?1:2});
+    });
+    official.sort(function(a,b){return a.priority-b.priority;});
+    official.forEach(function(row){
+      if(out.length>=6||seen[':'+row.key])return;
+      seen[':'+row.key]=true;out.push(row.title);
+    });
+    return out;
+  }
+  // Explicit action only. Cache successful metadata (not DOM, tokens or
+  // failures). The API may not expose abort; discard late callbacks instead.
+  function loadTranslations(card,done,cleanup){
+    var key=translationKey(card),api=collectionApi(),active=true,timer,now=Date.now();
+    function cancel(){active=false;clearTimeout(timer);}
+    function finish(titles,error){
+      if(!active)return;
+      cancel();done(titles,error);
+    }
+    cleanup(cancel);
+    if(!key||!api)return finish([],'Метадані TMDB недоступні');
+    translationCache=translationCache.filter(function(row){return row.until>now;});
+    var cached=translationCache.filter(function(row){return row.key===key;})[0];
+    if(cached)return finish(cached.titles.slice(),'');
+    timer=setTimeout(function(){finish([],'Тайм-аут TMDB');},6000);
+    try{api.get(key+'/translations',{},function(data){
+      if(!active)return;
+      var titles=translationTitles(card,data);
+      if(!titles.length)return finish([],'TMDB не повернув підтверджених назв');
+      translationCache.unshift({key:key,titles:titles.slice(),until:Date.now()+600000});
+      translationCache=translationCache.slice(0,liteMode()?16:40);
+      finish(titles,'');
+    },function(){finish([],'Не вдалося отримати назви TMDB');});}
+    catch(ignore){finish([],'Не вдалося отримати назви TMDB');}
+  }
+  // Work with the current season only, and never skip an absent episode.
+  // Existing timeline keys/percentages remain unchanged.
+  function resumeEpisode(records){
+    var seen={},latest=null,partial=null,completed=null,ambiguous=false;
+    records.forEach(function(r){
+      if(!r||r.num<1||r.num%1!==0)return;
+      if(seen[r.num])ambiguous=true;
+      seen[r.num]=r;
+      if(r.percent<=0)return;
+      if(!latest||r.updated>latest.updated)latest=r;
+      if(r.percent<90){
+        if(!partial||r.updated>partial.updated)partial=r;
+      }else if(!completed||r.num>completed.num)completed=r;
+    });
+    if(ambiguous)return null;
+    if(!latest)return null;
+    if(!latest.updated)latest=partial||completed;
+    if(latest.percent<90)return latest;
+    var next=seen[latest.num+1];
+    return next&&next.percent<90?next:partial;
+  }
   function collectionData(card,raw,knownRef){
     if(!collectionAllowed(card)||!raw||typeof raw!=='object')return null;
     var ref=knownRef||collectionRef(card),id=raw.id==null?ref:tmdbId(raw.id);
@@ -2151,7 +2237,7 @@
       refreshProgress=false;
       if(alive)collectionProgress();
       if(!alive||!card.id||!grid.children().length)return;
-      var next=null,old=actions.find('.sv-resume'),previous=last,done=0,tiles=grid.find('.sv-tile');
+      var next=null,old=actions.find('.sv-resume'),previous=last,done=0,tiles=grid.find('.sv-tile'),records=[];
       if(!Lampa.Timeline||!Lampa.Timeline.view||!Lampa.Utils||!Lampa.Utils.hash)return;
       tiles.each(function(){
         var t=$(this),ep=Number(t.attr('data-episode')),cut=t.find('.sv-cut');
@@ -2160,6 +2246,7 @@
           record=timelineFor(card,series?selected:0,series?ep:0,t.data('sv-label'))||{};
         }catch(ignore){return;}
         var percent=Math.max(0,Math.min(100,Number(record.percent)||0));
+        if(series)records.push({el:t,num:ep,percent:percent,updated:Number(record.updated)||0});
         cut.find('.sv-progress,.sv-done').remove();
         if(!series&&tiles.length===1){
           t.find('.sv-name').text(percent>=90?'Переглянути ще раз':percent>0?'Продовжити · '+Math.floor(percent)+'%':'Дивитися фільм');
@@ -2169,16 +2256,16 @@
           $('<div class="sv-done" title="Переглянуто"></div>').html(glyph('check')).appendTo(cut);
         }else if(percent>0){
           $('<div class="sv-progress"><div class="sv-read"></div></div>').appendTo(cut).find('.sv-read').css('width',percent+'%');
-          if(!next||Number(record.updated)>next.updated)next={el:t,num:ep,updated:Number(record.updated)||0};
         }
       });
       if(!series)return;
+      next=resumeEpisode(records);
       count.text(done?'Переглянуто '+done+' із '+tiles.length:episodeCount(tiles.length));
-      if(old.length&&next&&+old.attr('data-episode')===next.num)return;
+      if(old.length&&next&&old.data('sv-resume-tile')===next.el[0])return;
       old.remove();
       var resume=next?action('Продовжити · Серія '+next.num,'play','sv-resume',function(){
         focus(next.el[0]);next.el.trigger('hover:enter');
-      }).attr('data-episode',next.num).insertBefore(actions.find('.sv-opts')):null;
+      }).attr('data-episode',next.num).data('sv-resume-tile',next.el[0]).insertBefore(actions.find('.sv-opts')):null;
       if(old.length&&previous===old[0])last=resume?resume[0]:actions.find('.selector')[0];
     }
     function numbered(a,b){return +a- +b;}
@@ -3057,10 +3144,27 @@
       if(isOn('ku',true)&&host(ku)===ku.domain)rows.push(entry('KinoUkr · новинки','Перевірити назву в останніх надходженнях',recent));
       var aliases=cardMeta.labels.filter(function(t){return norm(t)!==norm(name)&&norm(t)!==norm(original);});
       var hints=catalogueAliases(results.filter(function(r){return isOn(r.site.id,r.site.initial);}),card,cardMeta);
-      if(aliases.length||hints.length)rows.push(entry('Альтернативні назви',hints.length?'Назви з картки Lampa та каталогів':'Інші назви з картки Lampa',function(){
+      var tmdbTitles=!!translationKey(card)&&!!collectionApi();
+      function alternativesMenu(){
+        if(view&&!view.available())return;
         var titles=hints.map(function(h){return entry(h.title,'Варіант назви · '+h.source+' · перевірити збіги',function(){q=h.title;search();});});
-        menu('Назви фільму або серіалу',titles.concat(aliases.map(function(t){return entry(t,'Шукати за цією назвою',function(){q=t;search();});})),show);
-      }));
+        titles=titles.concat(aliases.map(function(t){return entry(t,'Шукати за цією назвою',function(){q=t;search();});}));
+        if(tmdbTitles)titles.push(entry('Назви з TMDB','Українська та англійська · завантажити',function(){
+          busy('Назви TMDB',alternativesMenu,function(request,finish,cleanup){
+            loadTranslations(card,function(list,error){
+              finish(function(){
+                if(view&&!view.available())return;
+                if(error){notify(error);alternativesMenu();return;}
+                menu('Назви TMDB',list.map(function(t){
+                  return entry(t,'Шукати за цією назвою',function(){q=t;search();});
+                }),alternativesMenu);
+              });
+            },cleanup);
+          },null,view);
+        }));
+        menu('Назви фільму або серіалу',titles,show);
+      }
+      if(aliases.length||hints.length||tmdbTitles)rows.push(entry('Альтернативні назви',tmdbTitles?'Назви з картки та TMDB':hints.length?'Назви з картки Lampa та каталогів':'Інші назви з картки Lampa',alternativesMenu));
       if(original && norm(q)!==norm(original))rows.push(entry('Шукати за оригіналом',original,function(){q=original;search();}));
       if(q!==name)rows.push(entry('Шукати за назвою картки',name,function(){q=name;search();}));
       rows.push(entry('Змінити запит',q,edit));

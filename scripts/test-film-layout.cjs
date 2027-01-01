@@ -124,6 +124,38 @@ function problemTabs(mode){
     assert.equal(app.$('.sv-seasons').css('display'),'flex');
   }finally{app.close();}
 }
+function resumeNext(mode){
+  const app=fixture(mode,'tvLayout',base);
+  try{
+    const {$,w,enter,pick,played}=app;
+    w.Lampa.Timeline.view=hash=>({hash,percent:hash.endsWith('_1_1')?95:0,updated:hash.endsWith('_1_1')?10:0});
+    app.open();
+    assert.equal($('.sv-resume').attr('data-episode'),'2');
+    assert.equal($('.sv-tabs [role=tab][aria-selected=true]').text(),'Сезон 1');
+    assert.equal($('.sv-tile').length,2);assert.equal(played.length,0);
+    enter('.sv-resume');pick('▶');assert.equal(played[0].episode,2);
+  }finally{app.close();}
+}
+function translationsMenu(mode){
+  const app=fixture(mode,'tvLayout',base);
+  try{
+    const {w,enter,pick}=app,requests=[];
+    w.Lampa.Api={sources:{tmdb:{get:(path,params,ok,fail)=>requests.push({path,ok,fail})}}};
+    app.open();
+    assert.equal(requests.length,0);
+    enter('.sv-source');pick('Альтернативні назви');
+    assert.equal(requests.length,0);
+    pick('Назви з TMDB');
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].path,'tv/553133/translations');
+    requests[0].ok({id:553133,translations:[{iso_639_1:'en',data:{name:'Original fixture'}}]});
+    assert.equal(app.menu.title,'Назви TMDB');assert.equal(app.menu.items[0].title,'Original fixture');
+    app.menu.onBack();
+    pick('Назви з TMDB');assert.equal(requests.length,1);
+    assert.equal(app.menu.items[0].title,'Original fixture');
+    assert.equal(app.played.length,0);
+  }finally{app.close();}
+}
 assert(!beta.includes('sv-single'));
 assert.match(beta,/\.sv-season-bar\{position:sticky;top:0;z-index:3;display:flex/);
 
@@ -135,6 +167,8 @@ for(const mode of ['web','android']){
     movie(mode,variant);console.log('PASS shared movie tile',mode,variant);
   }
   series(mode);console.log('PASS shared episode tile',mode);
+  resumeNext(mode);console.log('PASS resume next episode',mode);
+  translationsMenu(mode);console.log('PASS explicit TMDB titles menu',mode);
   for(const lite of [false,true]){seasonTabs(mode,lite);console.log('PASS season tabs and remote navigation',mode,lite?'lite portrait':'normal');}
   problemTabs(mode);console.log('PASS season tabs unavailable',mode);
 }
