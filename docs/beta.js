@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.33 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.34 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.33';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.34';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -533,8 +533,8 @@
   // Short S07 and flat S07E03 labels are explicit; bare numbers are not.
   function seasonNo(label){
     var text=clean(label);
-    return Number(find(/(?:^|[\s[(·:])(?:сезон|season)\s*[:№#]?\s*(\d{1,3})(?!\d)/i,text)||
-      find(/(?:^|[\s[(·:])(\d{1,3})\s*(?:сезон|season)(?=$|[\s\])·:–—.-])/i,text)||
+    return Number(find(/(?:^|[\s[(·:])(?:сезон|season)\s*[:№#._\-‑–—]?\s*(\d{1,3})(?!\d)/i,text)||
+      find(/(?:^|[\s[(·:])(\d{1,3})(?:\s*[-‑–—]?\s*(?:ий|ій|й))?\s*[-‑–—._]?\s*(?:сезон|season)(?=$|[\s\])·:–—._-])/i,text)||
       find(/^s(\d{1,3})(?=$|e\d{1,4}(?:$|[\s:·–—.-])|[\s:·–—.-])/i,text))||0;
   }
   function seasonNumbers(row){
@@ -806,12 +806,18 @@
     return rows;
   }
   function tree(data,base) {
-    var count=0;
+    var count=0,truncated=false;
     function walk(v,level) {
-      if(!v || level>7 || ++count>2500) return [];
+      if(!v)return [];
+      if(level>7||++count>2500){truncated=true;return [];}
       if(Array.isArray(v)) {
-        var out=[];
-        v.slice(0,750).forEach(function(x){var group=walk(x,level+1);if(group.length)out=out.concat(group);});
+        var out=[],end=Math.min(v.length,750);
+        if(end<v.length)truncated=true;
+        for(var i=0;i<end;i++){
+          if(count>=2500){truncated=true;break;}
+          var group=walk(v[i],level+1);
+          if(group.length)out=out.concat(group);
+        }
         return out;
       }
       if(typeof v==='object') {
@@ -843,7 +849,9 @@
       });
       return first?[{label:'Відтворити',url:first,formats:formats,backups:backups}]:[];
     }
-    return walk(data,0);
+    var result=walk(data,0);
+    if(truncated)result.truncated=true;
+    return result;
   }
   // Parse an inert HTML5 element. Keep sources and captions scoped to one video.
   // On catalogue pages retain the existing frame host restrictions.
@@ -1561,8 +1569,7 @@
     var items=[];
     function scan(list,voice){
       list.forEach(function(n){
-        var label=n.label||'',season=find(/(?:сезон|season|\bs)\s*(\d{1,3})(?!\d)/i,label)||
-          find(/(\d{1,3})\s*(?:сезон|season)/i,label);
+        var label=n.label||'',season=seasonNo(label);
         var ep=/серія|серiя|серия|епізод|episode|\bep\.?\s*\d|\bs\d+e\d/i.test(label)||/^\d{1,4}$/.test(label)?episodeNo(label):0;
         if((season&&+season!==sn)||(ep&&ep!==num)||/трейлер|trailer|тизер|teaser/i.test(label+' '+(n.url||'')))return;
         var path=voice.concat(label);
@@ -1571,7 +1578,8 @@
           var text=path.join(' · ');
           // Compare normalized names, never the position in a list of voices.
           var key=legacyNorm(path.map(function(part){
-            return part.replace(/\bs\d+e\d+\b|(?:сезон|season|серія|серiя|серия|епізод|episode|\bep\.?)\s*[№#]?\s*\d+|\d+\s*(?:сезон|season|серія|серiя|серия|епізод|episode)|^\d+$|^Відтворити$/gi,' ');
+            if(seasonNo(part))part=part.replace(/(?:сезон|season)\s*[:№#._\-‑–—]?\s*\d+|\d+(?:\s*[-‑–—]?\s*(?:ий|ій|й))?\s*[-‑–—._]?\s*(?:сезон|season)|\bs\d{1,3}(?:e\d{1,4})?\b/gi,' ');
+            return part.replace(/\bs\d+e\d+\b|(?:серія|серiя|серия|епізод|episode|\bep\.?)\s*[№#]?\s*\d+|\d+\s*(?:серія|серiя|серия|епізод|episode)|^\d+$|^Відтворити$/gi,' ');
           }).join(' '));
           items.push({n:n,voice:text,key:key});
         }
@@ -1755,6 +1763,17 @@
     var pool=sameHost.length?sameHost:matches;
     return pool.filter(function(g){return g.title===preference.title;})[0]||pool[0]||null;
   }
+  // Keep the saved or explicitly selected voice. For a series prefer
+  // distinct episode coverage; equal coverage preserves the original order.
+  function completeGroup(choices){
+    var best=null,bestCount=-1;
+    choices.forEach(function(g){
+      var seen={},count=0;
+      g.items.forEach(function(x){if(x.num>0&&!seen[x.num]){seen[x.num]=true;count++;}});
+      if(count>bestCount){best=g;bestCount=count;}
+    });
+    return best;
+  }
   function uaAudio(label){
     var text=clean(label).toLowerCase();
     // The site name and subtitle labels do not identify the selected audio track.
@@ -1776,11 +1795,14 @@
     // Preserve the old numeric label for 8K in callers using resolution().
     return top===2160?'4K':top?top+'p':'';
   }
-  function episodeNo(label){
+  function explicitEpisodeNo(label){
     var value=clean(label);
     return Number(find(/(?:серія|серiя|серия|епізод|episode|\bep\.?)\s*[№#]?\s*(\d{1,4})\b/i,value) ||
-      find(/\bs\d{1,3}e(\d{1,4})\b/i,value) || find(/^(\d{1,4})(?!\d|p)/i,value) ||
-      find(/(\d{1,4})\s*(?:серія|серiя|серия|епізод|episode)/i,value));
+      find(/\bs\d{1,3}e(\d{1,4})\b/i,value) ||
+      find(/(\d{1,4})\s*(?:серія|серiя|серия|епізод|episode)/i,value))||0;
+  }
+  function episodeNo(label){
+    return explicitEpisodeNo(label)||Number(find(/^(\d{1,4})(?!\d|p)/i,clean(label)))||0;
   }
   // Keep per-edition resume positions unchanged. For collection summaries
   // remember only hashes of actual movie timeline updates, not video URLs,
@@ -2477,9 +2499,9 @@
       var choices=groups[selected]||[],extras=linked(selected);
       var saved=choicesForTitle(card);
       if(!chosen&&saved.site===page.site.id&&saved.voice)chosen=saved;
-      // A season without the preferred voice may use the first available
+      // A season without the preferred voice may use the fullest available
       // variant temporarily. Do not overwrite the in-screen preference.
-      channel=preferredGroup(choices,chosen)||choices[0]||null;
+      channel=preferredGroup(choices,chosen)||(series?completeGroup(choices):choices[0])||null;
       var items=channel?channel.items.slice():[],directByNum={},linkedByNum={};
       items.forEach(function(x){directByNum[x.num]=true;});
       extras.forEach(function(v){
@@ -2540,6 +2562,7 @@
       if(missingSeason)note.text('Сезон '+missingSeason+' не підтверджено в цьому джерелі. Показано сезон '+selected+'.');
       else if(!items.length)note.text('Завантажую серії…');
       else if(pendingEpisode)note.text('Серії '+wanted+' немає. Зміни озвучення або джерело.');
+      else if(series&&channel&&channel.truncated)note.text('Список обмежено для захисту пам’яті. Частина серій може бути відсутня.');
       if(page && page.guide && !note.text()){
         note.text('Список UAFlix. Доступ до відео перевіряється після вибору серії.'+(self.issues?self.issues():''));
       }
@@ -2575,7 +2598,7 @@
           Object.keys(bySeason).forEach(function(sn){
             var leaves=bySeason[sn],title=voice.join(' · ')||(multiple?'Плеєр '+(p.index+1):'Основне');
             if(multiple&&voice.length)title+=' · '+domain(p.base)+' · Плеєр '+(p.index+1);
-            var group={title:title,voice:voice.join(' · '),host:domain(p.base),items:[]};
+            var group={title:title,voice:voice.join(' · '),host:domain(p.base),items:[],truncated:!!p.nodes.truncated};
             (groups[sn]||(groups[sn]=[])).push(group);
             // The chosen group supplies the canonical season for the player.
             // Never carry episodes from a different season into its playlist.
@@ -2587,10 +2610,43 @@
                 play:function(back,token){quality(p,n,leaves,groupPath,back,null,token,audio);}});
             });
           });
+          // Alternate playlist layout: season -> explicit episode -> voice.
+          // Transpose only explicitly labelled episode folders; bare numbers
+          // and quality labels are not evidence of an episode folder.
+          var nested={};
           list.forEach(function(n){
             if(!n.nodes)return;
+            var ep=series?explicitEpisodeNo(n.label):0;
             var sn=series?seasonNo(n.label):0;
+            if(ep){
+              sn=s||sn||Number(r.season)||1;
+              var occurrences={};
+              function variants(nodes,labels){
+                nodes.forEach(function(v){
+                  var label=clean(v.label),ownEp=explicitEpisodeNo(label),ownSeason=seasonNo(label);
+                  if((ownEp&&ownEp!==ep)||(ownSeason&&ownSeason!==sn))return;
+                  var keys=label&&!ownEp&&!ownSeason&&label!=='Відтворити'?labels.concat(label):labels;
+                  if(v.nodes)return variants(v.nodes,keys);
+                  if(!v.url)return;
+                  var key=JSON.stringify(keys),ordinal=occurrences[key]||0;
+                  occurrences[key]=ordinal+1;
+                  var id=JSON.stringify([sn,keys,ordinal]);
+                  if(!nested[id])nested[id]={season:sn,voice:keys,leaves:[]};
+                  var leaf={};
+                  Object.keys(v).forEach(function(k){leaf[k]=v[k];});
+                  leaf.label='Серія '+ep;
+                  nested[id].leaves.push(leaf);
+                });
+              }
+              variants(n.nodes,[]);
+              return;
+            }
             collect(n.nodes,path.concat(n.label),sn||s,sn?voice:voice.concat(n.label));
+          });
+          Object.keys(nested).forEach(function(k){
+            var item=nested[k];
+            item.leaves.sort(function(a,b){return episodeNo(a.label)-episodeNo(b.label);});
+            collect(item.leaves,path,item.season,voice.concat(item.voice));
           });
         }
         collect(p.nodes,[],0,[]);
@@ -2644,7 +2700,12 @@
                   else if(last&&$(last).hasClass('sv-tile'))wanted=Number($(last).attr('data-episode'))||0;
                   draw();
                 }
-              }else if(selected===sn&&!Object.keys(data[sn]).length)note.text('Список серій недоступний. Відкрий сезон на сайті.');
+              }else{
+                // A failure is not a loaded season. Retry only on another
+                // explicit tab selection; do not schedule a retry loop.
+                delete loaded[sn];
+                if(selected===sn&&!Object.keys(data[sn]||{}).length)note.text('Список серій недоступний. Вибери сезон ще раз.');
+              }
             });
           });
         },job);
