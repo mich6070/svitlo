@@ -226,11 +226,11 @@ for(const mode of ['web','android'])for(const lite of [false,true]){
 // Synthetic, already-returned playlists: grouping and playback identify
 // the same seasons for long, short and flat explicit labels. No live sites.
 for(const mode of ['web','android'])for(const lite of [false,true]){
-  for(const variant of ['short','flat','storedMissing']){
+  for(const variant of ['short','flat','storedMissing','ordinal','dash','spacedDash','underscore','dot']){
     const seasons=variant==='storedMissing'?[1,3]:[1,7,9];
     const ep=(sn,n,flat)=>({title:flat?'S'+String(sn).padStart(2,'0')+'E0'+n:'Серія '+n,file:media+sn+'-'+n+'.mp4'});
     const data=variant==='flat'?seasons.flatMap(sn=>[1,2].map(n=>ep(sn,n,true))):
-      seasons.map(sn=>({title:sn===1?'Season 1':sn===7?'S07':sn+' сезон',folder:[1,2].map(n=>ep(sn,n,false))}));
+      seasons.map(sn=>({title:sn===1?'Season 1':sn===7?({ordinal:sn+'-й сезон',dash:'Сезон-'+sn,spacedDash:'Сезон - '+sn,underscore:'Сезон_'+sn,dot:'Сезон.'+sn}[variant]||'S07'):sn+' сезон',folder:[1,2].map(n=>ep(sn,n,false))}));
     const app=newApp(mode,'tvSeasonNotation',o=>{
       if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
       if(o.path==='/embed/1'){o.ok('file:'+JSON.stringify(data));return true;}
@@ -265,4 +265,79 @@ for(const mode of ['web','android'])for(const lite of [false,true]){
       console.log('PASS explicit season labels and no empty view',mode,lite?'lite':'normal',variant);
     }finally{app.close();}
   }
+}
+
+
+// Coverage picks the fullest default voice, while an explicit selection
+// continues to take priority. Nested episode folders are transposed only
+// when they have explicit episode labels.
+for(const mode of ['web','android'])for(const layout of ['voice-first','episode-first']){
+  const voice=['English','UA','Дубляж UA'];
+  const file=(v,n)=>media+'track-'+v+'-'+n+'.mp4';
+  const direct=(v,n)=>({title:'Серія '+n,file:file(v,n)});
+  const data=layout==='voice-first'?voice.map((v,i)=>({title:v,folder:(i===0?[1,2]:i===1?[1]:[1,2,3]).map(n=>direct(i,n))})):
+    [1,2,3].map(n=>({title:'Серія '+n,folder:voice.map((v,i)=>({title:v,file:file(i,n)})).filter((v,i)=>i===2||(i===0&&n<=2)||(i===1&&n===1))}));
+  const app=newApp(mode,'tvVoiceCoverage',o=>{
+    if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
+    if(o.path==='/embed/1'){o.ok('file:'+JSON.stringify([{title:'Сезон-7',folder:data}]));return true;}
+  },{...base,number_of_seasons:9});
+  try{
+    const {$,enter,pick,played}=app;app.open();
+    assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'7');
+    assert.equal($('.sv-tile').length,3);
+    assert.match($('.sv-voice').text(),/Дубляж UA/);
+    enter('.sv-voice');pick('UA'); // first matching row is the incomplete UA
+    assert.equal($('.sv-tile').length,1);
+    enter('.sv-voice');pick('Дубляж UA');
+    assert.equal($('.sv-tile').length,3);
+    enter('[data-episode="2"]');pick('▶');
+    assert.equal(played[0].season,7);assert.equal(played[0].episode,2);
+    assert.equal(played[0].url,file(2,2));assert.equal(app.playlist.length,3);
+    assert(app.playlist.every(x=>x.season===7));
+    console.log('PASS coverage and explicit voice selection',mode,layout);
+  }finally{app.close();}
+}
+
+// Only existing, explicit season navigation is exercised. No live request.
+for(const mode of ['web','android'])for(const failure of ['http','empty']){
+  let attempts=0;
+  const route='/serials/demo/sezon-2/';
+  const app=newApp(mode,'ufSeasonRetry',o=>{
+    if(o.path==='/serials/demo/'){
+      o.ok('<a href="'+route+'">Сезон 2</a>');return true;
+    }
+    if(o.path===route){
+      attempts++;
+      if(attempts===1){
+        if(failure==='http')o.fail(503);else o.ok('<p>Немає серій</p>');
+      }else o.ok('<a href="/serials/demo/season-2-episode-1/">Серія 1</a>');
+      return true;
+    }
+  },{...base,number_of_seasons:2});
+  try{
+    const {$,enter}=app;app.open();
+    assert.equal(attempts,1);assert.equal($('.sv-tile').length,0);
+    assert.match($('.sv-note').text(),/Вибери сезон ще раз/);
+    enter('[data-season="2"]');
+    assert.equal(attempts,2);assert.equal($('.sv-tile').length,1);
+    assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'2');
+    assert.equal($('.sv-note').text().includes('Завантажую серії'),false);
+    console.log('PASS explicit retry after season failure',mode,failure);
+  }finally{app.close();}
+}
+
+
+// Keep the 750-entry memory limit visible instead of silently truncating.
+for(const mode of ['web','android']){
+  const data=[{title:'Серія 1',file:media+'1.mp4'},...Array(749).fill(''),{title:'Серія 2',file:media+'2.mp4'}];
+  const app=newApp(mode,'tvBoundedPlaylist',o=>{
+    if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
+    if(o.path==='/embed/1'){o.ok('file:'+JSON.stringify([{title:'Сезон 1',folder:data}]));return true;}
+  },base);
+  try{
+    app.open();
+    assert.equal(app.$('.sv-tile').length,1);
+    assert.match(app.$('.sv-note').text(),/Список обмежено для захисту пам/);
+    console.log('PASS visible bounded playlist warning',mode);
+  }finally{app.close();}
 }
