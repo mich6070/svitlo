@@ -253,6 +253,40 @@ for(const mode of ['web','android']){
     catch(e){console.error('FAIL lite quality',mode,cap,ask,e);process.exitCode=1;}
   }
 }
+// Cropped HLS: the physical height is not the quality class. Simulate Lampa's
+// numeric default overriding the chosen URL, and fatal recovery from a rendition.
+function wideLite(mode,cap,ask){
+  const a=newApp(mode,'native',o=>{
+    if(o.path.endsWith('demo.html')){o.ok(page);return true;}
+    if(o.path==='/embed/1'){o.ok('file:"'+media+'master.m3u8"');return true;}
+    if(o.path==='/master.m3u8'){
+      o.ok('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=2560x1072\nqhd.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1920x640\nfhd.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x534\nhd.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1024x432\nlow.m3u8');
+      return true;
+    }
+  });
+  try{
+    const player=a.w.Lampa.Player,original=player.play;
+    player.getUrlQuality=formats=>formats[Object.keys(formats).find(k=>parseInt(k,10)===1072)]||'';
+    player.play=item=>{const forced=item.quality&&player.getUrlQuality(item.quality);if(forced)item.url=forced;original(item);};
+    a.prefs.svitlo_beta_lite_mode=true;a.prefs.svitlo_beta_lite_height=cap;a.prefs.svitlo_beta_ask=ask;
+    a.open();a.enter('.sv-tile');
+    if(ask){
+      assert.equal(a.menu.items.find(x=>x.title.startsWith('▶')).subtitle,'Lite · '+cap+'p');
+      a.pick('▶');
+    }
+    const item=a.played[0];
+    assert.equal(item.url,media+(cap==='720'?'hd':'fhd')+'.m3u8');
+    assert.equal(item.quality['Якість 1440p · 2560×1072'],media+'qhd.m3u8');
+    const changes=[];
+    item.error(item,u=>changes.push(u));item.error(item,u=>changes.push(u));
+    assert.deepEqual(changes,cap==='720'?[media+'low.m3u8']:[media+'hd.m3u8',media+'low.m3u8']);
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const cap of ['720','1080'])for(const ask of [false,true]){
+  try{wideLite(mode,cap,ask);console.log('PASS wide Lite',mode,cap,ask);}
+  catch(e){console.error('FAIL wide Lite',mode,cap,ask,e);process.exitCode=1;}
+}
+
 function quietQueue(mode){
   let blocked=[];
   const a=newApp(mode,'native',o=>{

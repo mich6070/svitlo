@@ -76,7 +76,10 @@ function run(mode,t,scenario){
       const wide=scenario==='wideHls';
       pending[1].ok(('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nmid.m3u8').replace('1920x1080',wide?'3840x1600':'1920x1080').replace('1280x720',wide?'1920x800':'1280x720'));
       pick(wide?'4K':'1080');assert.equal(played[0].url,media+'hi.m3u8');
-      if(wide)assert(Object.keys(played[0].quality).includes('1600p'));
+      if(wide){
+        assert.equal(played[0].quality['Якість 4K · 3840×1600'],media+'hi.m3u8');
+        assert.equal(played[0].quality['Якість 1080p · 1920×800'],media+'mid.m3u8');
+      }
     } else {
       first.ok(direct);
       if(scenario!=='instant'){pick('720');assert.equal(played[0].url,media+'low.mp4');}

@@ -118,7 +118,10 @@ function queue(mode,scenario){
         if(n===2&&scenario==='hlsBlocked'){o.fail(403);return true;}
         if(n===2&&scenario==='hlsClose')return;
         const audio=n===2&&scenario==='hlsAudio'?'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ua",LANGUAGE="uk",URI="ua.m3u8"\n':'';
-        o.ok('#EXTM3U\n'+audio+'#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nfull.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nlow.m3u8');
+        if(scenario==='hlsLite720'||scenario==='hlsLite1080'){
+          const hd=scenario==='hlsLite720',a=hd?'1280x640':'1920x1072',b=hd?'1920x640':'2560x1072',low=hd?'1280x534':'1920x800';
+          o.ok('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION='+(n===1?a:b)+'\nsame-height.m3u8\n#EXT-X-STREAM-INF:RESOLUTION='+low+'\nlow.m3u8');
+        }else o.ok('#EXTM3U\n'+audio+'#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nfull.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nlow.m3u8');
         return true;
       }
       if(o.path===route(n)){
@@ -163,10 +166,12 @@ function queue(mode,scenario){
     if(!['quiet','androidEngine'].includes(scenario))prefs.svitlo_beta_quiet_playback=false;
     if(scenario==='off')prefs.svitlo_beta_prepare=false;
     if(scenario==='androidEngine'){w.AndroidJS.openPlayer=()=>{};prefs.svitlo_beta_play_engine='android';}
+    const lite=scenario==='hlsLite720'||scenario==='hlsLite1080';
+    if(lite){prefs.svitlo_beta_lite_mode=true;prefs.svitlo_beta_lite_height=scenario.slice(7);}
     app.open();enter('[data-episode="'+start+'"]');
-    pick('Українська');pick('720');
+    pick('Українська');pick(lite?'▶':'720');
     const list=app.playlist;
-    assert.equal(played[0].url,media+start+(hls?'/low.m3u8':'.mp4'));
+    assert.equal(played[0].url,media+start+(lite?'/same-height.m3u8':hls?'/low.m3u8':'.mp4'));
     assert.equal(played[0].playlist,undefined);
     if(scenario==='androidEngine'){
       assert.equal(played[0].launch_player,'android');assert.equal(app.playlist,undefined);
@@ -181,7 +186,7 @@ function queue(mode,scenario){
     const second=list[1];
     assert.equal(typeof second.url,'function');
     assert.equal(count('/vod/2'),0,'do not fetch a video address in advance');
-    assert.equal(count(route(2)),start===3||scenario==='off'||scenario==='quiet'?0:1);
+    assert.equal(count(route(2)),lite||start===3||scenario==='off'||scenario==='quiet'?0:1);
     select(second);
     if(scenario==='join')pending[0].ok(embed(2));
     if(scenario==='repeat'){select(second);assert.equal(count('/vod/2'),1);pending[0].ok(source(2));}
@@ -211,7 +216,10 @@ function queue(mode,scenario){
     assert.equal(count(route(2)),1);
     assert.equal(resumed,1);assert.equal(played[1],second);
     if(scenario==='hlsAudio'){assert.equal(second.url,media+'2/master.m3u8');assert(!second.quality);}
-    else {
+    else if(lite){
+      assert.equal(second.url,media+'2/low.m3u8');
+      assert.equal(second.quality[scenario==='hlsLite720'?'Якість 1080p · 1920×640':'Якість 1440p · 2560×1072'],media+'2/same-height.m3u8');
+    } else {
       assert.equal(second.url,media+(hls?'2/low.m3u8':'2.mp4'));
       assert.equal(second.quality['1080p'],media+(hls?'2/full.m3u8':'2-full.mp4'));
     }
@@ -225,7 +233,7 @@ function queue(mode,scenario){
     assert(!JSON.stringify(prefs).includes(media));
   }finally{app.close();}
 }
-for(const mode of ['web','android'])for(const scenario of ['next','hlsQuality','hlsAudio','hlsBlocked','hlsClose','previous','join','off','quiet','legacy','repeat','foreign','switch','close','destroy','blocked','wrong','season','other','ambiguous','signin','pageLogin']){
+for(const mode of ['web','android'])for(const scenario of ['next','hlsQuality','hlsLite720','hlsLite1080','hlsAudio','hlsBlocked','hlsClose','previous','join','off','quiet','legacy','repeat','foreign','switch','close','destroy','blocked','wrong','season','other','ambiguous','signin','pageLogin']){
   try{queue(mode,scenario);console.log('PASS',mode,'queue',scenario);}
   catch(e){console.error('FAIL',mode,'queue',scenario,e);process.exitCode=1;}
 }

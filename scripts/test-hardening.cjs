@@ -444,7 +444,19 @@ check('quality metadata preserves actual heights',()=>{
     assert.deepEqual(Object.keys(hls.formats).sort(),['1600p','800p']);
     assert.equal(a.topFormat(hls.formats,hls.sizes),'4K');
     f.prefs.svitlo_beta_lite_mode=true;f.prefs.svitlo_beta_lite_height='1080';
-    assert.equal(a.liteFormat(hls.formats),'800p');
+    assert.equal(a.liteFormat(hls.formats,hls.sizes),'800p');
+    const formats={'1072p':'qhd','640p':'fhd','534p':'hd','432p':'low'},sizes={
+      '1072p':'2560x1072','640p':'1920x640','534p':'1280x534','432p':'1024x432'
+    };
+    f.prefs.svitlo_beta_lite_height='720';
+    assert.equal(a.liteFormat(formats,sizes),'534p');
+    assert.equal(a.liteFormat({'640p':'fhd'},sizes),'');
+    f.prefs.svitlo_beta_lite_height='1080';
+    assert.equal(a.liteFormat(formats,sizes),'640p');
+    assert.equal(a.liteFormat({'1072p':'qhd'},sizes),'');
+    assert.equal(a.liteFormat({'1080p':'full','720p':'low'}),'1080p');
+    f.prefs.svitlo_beta_lite_mode=false;
+    assert.equal(a.liteFormat(formats,sizes),'');
   }finally{f.close();}
 });
 check('pending preparation access denial does not repeat requests',()=>{
