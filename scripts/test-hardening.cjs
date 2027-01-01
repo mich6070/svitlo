@@ -68,7 +68,7 @@ check('optional settings failure preserves entry',()=>{
     f.w.eval(beta);f.full();assert.equal(f.w.svitloUaBetaBoot,true);assert.equal(f.$('.view--svitlo-beta').length,1);assert(f.notices.length);
   }finally{f.close();}
 });
-const expose=source=>source.replace('  boot();\n})(window);','  w.audit={spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
+const expose=source=>source.replace('  boot();\n})(window);','  w.audit={spellingHint:spellingHint,translationKey:translationKey,translationTitles:translationTitles,loadTranslations:loadTranslations,resumeEpisode:resumeEpisode,norm:norm,voiceKey:voiceKey,metadataYear:metadataYear,pageYear:pageYear,resolution:resolution,qualityClass:qualityClass,qualityLabel:qualityLabel,inspectHls:inspectHls,liteFormat:liteFormat,topFormat:topFormat,resolveEpisode:resolveEpisode,timelineFor:timelineFor,movieHistory:movieHistory,collectionTimeline:collectionTimeline,doc:doc,url:url,host:host,allowed:allowed,domain:domain,euResults:euResults,parseResults:parseResults,titleMeta:typeof titleMeta==="function"?titleMeta:null,rank:rank,sites:sites,busy:busy,sameCanonical:typeof sameCanonical==="function"?sameCanonical:null,cardPath:cardPath,filmixResults:filmixResults,verifyFilm:verifyFilm,checkSeriesPage:checkSeriesPage,uaFilmCard:uaFilmCard,catalogueAliases:catalogueAliases,dropNext:dropNext,cachedRows:cachedRows,cacheSlots:function(){return catalogueCache;}};Lampa=w.Lampa;\n})(window);');
 check('strict URL and configured domain syntax',()=>{
   const f=fixture();
   try{
@@ -191,6 +191,16 @@ check('film and series canonical variants keep independent identity checks',()=>
     assert(!a.verifyFilm({...row},html(canonical,'2022',imdb,label+' (2022)'),card));
     assert(!a.verifyFilm({...row},html(canonical,'2023','tt7654321',label+' (2023)'),card));
     assert(!a.verifyFilm({...row},html(canonical.replace('1-demo','2-demo'),'2023',imdb,label+' (2023)'),card));
+    const meta={title:label,release_date:'2023',media_type:'movie'};
+    const numeric={...row,href:href.replace('1-demo','1-demo-2023'),year:'',ambiguousYear:true,ids:{}};
+    const verified=html(numeric.href,'2023','',label+' (2023)');
+    assert(a.rank(numeric,label,meta)<75);
+    for(const body of [verified.replaceAll('2023','2001'),verified.replace('1-demo-2023','2-demo-2023'),verified.replace(label+' (2023)','Серіал '+label+' (2023)')]){
+      const candidate={...numeric};
+      assert(!a.verifyFilm(candidate,body,meta));assert(candidate.ambiguousYear);
+    }
+    assert(a.verifyFilm(numeric,verified,meta));assert.equal(numeric.ambiguousYear,false);
+    assert.equal(a.rank(numeric,label,meta),125);
     assert(a.checkSeriesPage({...row,season:1},html(canonical,'2023',imdb,'Серіал '+label+' 1 сезон')));
     assert(!a.checkSeriesPage({...row,season:1},html(canonical,'2023',imdb,'Серіал '+label+' 2 сезон')));
     assert(!a.checkSeriesPage({...row,season:1},html(canonical,'2023','tt7654321','Серіал '+label+' 1 сезон')));
@@ -412,6 +422,9 @@ check('Unicode title identity and accent hints stay separate',()=>{
     f.w.eval(expose(beta));
     assert.equal(f.w.audit.norm('東京'),'東京');
     assert.notEqual(f.w.audit.norm('Amélie'),f.w.audit.norm('Amelie'));
+    assert.equal(f.w.audit.norm('«Дюна»'),f.w.audit.norm('Дюна'));
+    assert.equal(f.w.audit.norm('Дюна · Частина'),f.w.audit.norm('Дюна Частина'));
+    assert.equal(f.w.audit.norm('²'),'²');assert.equal(f.w.audit.norm('µ'),'µ');
     f.w.RegExp=oldRegExp;
   }finally{f.close();}
 });
@@ -423,21 +436,46 @@ check('quality metadata preserves actual heights',()=>{
       assert.equal(a.resolution(label),height,label);
     }
     assert.equal(a.topFormat({'800p':'fixture'}),'800p');
+    for(const [label,tier] of [['1920×800',1080],['3840x1600',2160],['1280×534',720],['800p',800],['1920×200',200],['800×1920',1920],['unknown',0]]){
+      assert.equal(a.qualityClass(label),tier,label);
+    }
+    assert.equal(a.qualityLabel(2160),'4K');
+    const hls=a.inspectHls('','#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=3840x1600\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x800\nmid.m3u8','https://example.org/master.m3u8');
+    assert.deepEqual(Object.keys(hls.formats).sort(),['1600p','800p']);
+    assert.equal(a.topFormat(hls.formats,hls.sizes),'4K');
+    f.prefs.svitlo_beta_lite_mode=true;f.prefs.svitlo_beta_lite_height='1080';
+    assert.equal(a.liteFormat(hls.formats),'800p');
   }finally{f.close();}
 });
-check('pending preparation timeout and access denial do not repeat requests',()=>{
+check('pending preparation access denial does not repeat requests',()=>{
   const f=fixture();
   try{
     f.w.eval(expose(beta));const a=f.w.audit;
-    for(const error of ['Тайм-аут','HTTP 403','HTTP 429','HTTP 451','HTTP 503']){
+    for(const error of ['HTTP 403','HTTP 429','HTTP 451','HTTP 503','HTTP 401']){
       const x={web:'https://example.org/episode'},slot={href:x.web,until:Date.now()+10000};
       const view={upcoming:slot};let result,cleanup,calls=0;
       a.resolveEpisode(view,x,()=>calls++,cb=>cleanup=cb,err=>result=err);
       assert.equal(typeof slot.waiter,'function');
       slot.waiter('',error);
       assert.equal(calls,0);
-      assert.equal(result,error==='Тайм-аут'?'Тайм-аут підготовки · повернися до серій і повтори запуск':error);
+      assert.equal(result,error);
       cleanup();assert.equal(view.upcoming,null);assert.equal(slot.waiter,null);
+    }
+  }finally{f.close();}
+});
+check('pending preparation timeout allows one foreground request only',()=>{
+  const f=fixture();
+  try{
+    f.w.eval(expose(beta));const a=f.w.audit;
+    for(const cancelled of [false,true]){
+      const x={web:'https://uafix.net/serials/fixture/season-1-episode-2/'},slot={href:x.web,until:Date.now()+10000};
+      const view={upcoming:slot};let calls=0,callback,cleanup,result;
+      a.resolveEpisode(view,x,(url,ref,cb)=>{calls++;assert.equal(url,x.web);callback=cb;},cb=>cleanup=cb,err=>result=err);
+      const waiter=slot.waiter;if(cancelled)cleanup();
+      waiter('','Тайм-аут');waiter('','Тайм-аут');
+      assert.equal(calls,cancelled?0:1);
+      if(callback){callback('Тайм-аут','');assert.equal(result,'Тайм-аут');}
+      assert.equal(view.upcoming,null);assert.equal(slot.waiter,null);
     }
   }finally{f.close();}
 });
