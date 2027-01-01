@@ -595,14 +595,28 @@
     var stripped=String(row.label||'').replace(/\s+\d{1,2}\s*:\s*(?=\S)/,': ');
     return stripped!==row.label&&norm(stripped)===norm(card.title);
   }
+  // Ignore the catalogue ID and nonterminal digits. Conflicting hints
+  // cannot break a tie. Never write a hint to row.year or to the cache.
+  function filmHint(row){
+    var slug=find(/\/\d{1,12}-([a-z0-9_-]+)\.html$/i,row.href);
+    var suffix=find(/[-_]((?:19|20)\d{2})$/,slug);
+    var label=find(/(?:\s|\(|\[)((?:19|20)\d{2})[)\]]?$/,row.label);
+    return suffix&&label&&suffix!==label?'':suffix||label;
+  }
   function verifyFilm(row,html,card,strictOriginal){
     var us=row.site.id==='us',root=doc(html),canonical=root.querySelector('link[rel="canonical"]');
     if(!canonical||!sameCanonical(canonical.getAttribute('href'),row.href,row.site))return false;
     var title=txt(root,'title'),heading=txt(root,us?'h1 [itemprop="name"]':'h1');
     var original=txt(root,us?'.short-header .oname':'.foriginal');
     var y=pageYear(txt(root,us?'.short-list a[href*="/year/"]':'.fsubtitle'),title,heading,original);
-    if(!heading||!y||y!==year(card.release_date||card.year)||conflict(row,card))return false;
+    if(!heading||!y||conflict(row,card))return false;
     if(/серіал|(?:\d+)\s*сезон/i.test(title)||matchTitle(heading.replace(/\s+дивит(?:ись|ися)\s+онлайн.*$/i,''))!==matchTitle(row.label))return false;
+    if(y!==year(card.release_date||card.year)){
+      // A confirmed mismatch belongs in the manual list, even if the slug
+      // suggested the requested year. Never promote this page to a match.
+      if(us&&!row.year)row.otherYear=y;
+      return false;
+    }
     var ref=root.querySelector('.short-header a[data-text="imdb"],a.fimdb[href]'),imdb=ref&&find(/^https:\/\/(?:www\.)?imdb\.com\/title\/(tt\d{5,12})\/?$/i,ref.getAttribute('href'));
     var ids={imdb:imdb||(row.ids||{}).imdb,tmdb:(row.ids||{}).tmdb};
     var proof={ids:ids,alt:original,label:row.label,year:y,kind:'movie',href:row.href};
@@ -3212,7 +3226,7 @@
     }
     var cardYear=year(card.release_date||card.first_air_date||card.year);
     function automatic(r){
-      if(r.score<75||!isOn(r.site.id,r.site.initial))return false;
+      if(r.otherYear||r.manualOnly||r.score<75||!isOn(r.site.id,r.site.initial))return false;
       // Without an explicit ID, use the film year to distinguish remakes.
       if(!isSeries(card) && cardYear && r.year!==cardYear && idMatch(r,card)!==1)return false;
       if(isSeries(card)&&target.season){
@@ -3228,6 +3242,9 @@
       var issue=conflict(r,card);
       if(issue==='Інший рік')return 'Інший рік ('+r.year+' ≠ '+cardYear+')';
       if(issue)return issue;
+      if(r.otherYear)return 'Інший рік ('+r.otherYear+' ≠ '+cardYear+')';
+      if(r.manualVariant)return 'Кілька збігів · вибери картку';
+      if(r.manualOnly&&r.year)return 'Є точніший збіг за ID';
       if(r.ambiguousYear&&idMatch(r,card)!==1)return 'Рік невідомий · цифри в назві або метаданих';
       if(r.score<75)return 'Інша назва / немає підтвердженого збігу';
       if(!isSeries(card)&&cardYear&&r.year!==cardYear&&idMatch(r,card)!==1)
@@ -3275,7 +3292,7 @@
       results.sort(function(a,b){
         var pre=Number(b.eligible)-Number(a.eligible);
         if(pre)return pre;
-        if(!a.eligible)return b.score-a.score||a.site.order-b.site.order;
+        if(!a.eligible)return Number(!!b.manualVariant)-Number(!!a.manualVariant)||b.score-a.score||a.site.order-b.site.order;
         var usable=Number(!!a.announcement)-Number(!!b.announcement)||Number(a.failed)-Number(b.failed)||Number(a.site.id==='fm')-Number(b.site.id==='fm')||Number(!!a.guide)-Number(!!b.guide);
         if(usable)return usable;
         var rank=tv?b.seasonCount-a.seasonCount:
@@ -3331,6 +3348,7 @@
         if(announced)return view.problem('Знайдено точний збіг · лише анонс. Наявність відео не підтверджено.',announced,'',null,true);
         var any=results.some(relevant),issue=filmixCatalogueIssue();
         var message=results.length?'Немає точного збігу. '+(any?'Перевір схожі назви в меню «Усі збіги».':'Сторонні результати приховано.'):successful?'Немає збігів. Спробуй іншу назву.':status.length?'Каталоги недоступні. Перевір джерела.':'Увімкни джерела в налаштуваннях.';
+        if(results.some(function(r){return r.manualVariant;}))message='Кілька збігів UASerials. Вибери картку в меню «Усі збіги».';
         if(issue)message+=' Filmix · каталог недоступний ('+issue+').';
         view.problem(message,null,'',null,true);
       });
@@ -3372,6 +3390,7 @@
           var rec=catalogueStats[healthKey(s)];
           if(rec){
             if(rec.reason)detail+=' · '+rec.reason;
+            if(rec.err==='HTTP 403'&&inBrowser()&&host(s)===s.domain)detail+=' · Через шлюз, причина невідома';
             detail+=' · Успіхів '+rec.ok+' · Відмов '+rec.fail+' · Поспіль '+rec.streak;
             if(rec.gateway)detail+=' · Шлюз '+rec.gateway+' · Поспіль '+rec.gatewayStreak;
           }
@@ -3425,6 +3444,7 @@
         // Keep the original code and stage visible; a 403 alone does not
         // establish the cause (authorization, policy, or server filtering).
         if(hint)status+=' · '+hint;
+        if(code==='403'&&inBrowser()&&address===s.domain&&!/плеєр|HLS|відео/i.test(status))status+=' · Через шлюз, причина невідома';
         var stat=enabled&&catalogueStats[healthKey(s)];
         if(stat&&stat.err===progressState[s.id]&&stat.reason)status+=' · '+stat.reason;
         var paused=enabled&&healthSlot(healthKey(s));
@@ -3470,6 +3490,8 @@
           if(r.media.audio)details.push('UA');
           if(r.media.height)details.push(qualityLabel(r.media.classHeight||r.media.height));
         }
+        if(r.yearHint)details.push(r.yearHint+' (не підтверджено)');
+        if(r.site.id==='us'&&!isSeries(card)&&r.alt&&norm(r.alt)!==norm(r.label))details.push(r.alt.slice(0,48));
         if(r.announcement)details.push('Анонс · відео не підтверджено');
         if(r.guide)details.push('Список серій');
         if(r.filmChoices)details.push('Варіанти фільму · '+r.filmChoices.length);
@@ -3478,7 +3500,7 @@
         if(history[r.site.id]&&!r.issue)details.push('Картку знайдено · відео недоступне');
         if(!automatic(r))details.push(rejection(r));
         else if(cardYear&&!r.year&&idMatch(r,card)!==1)details.push('Рік не зазначено в каталозі');
-        var o=entry(r.label,details.join('  ·  '),function(){last=r.href;loadItem(r);});
+        var o=entry((r.manualVariant?'Варіант '+r.manualVariant+' · ':'')+r.label,details.join('  ·  '),function(){last=r.href;loadItem(r);});
         if(last===r.href)o.selected=true;
         return o;
       }
@@ -3624,6 +3646,26 @@
           finishedSites[s.id]=true;
           inFlight--;
           items.forEach(include);
+          // Resolve ties only within this film catalogue, after all aliases.
+          // A unique matching ID outranks a title/year match. With equal proof
+          // leave the choice to the viewer, regardless of catalogue order.
+          if(s.id==='us'&&cardYear&&!isSeries(card)){
+            var films=items.filter(function(row){
+              if(row.otherYear||row.announcement||conflict(row,card))return false;
+              if(!row.year&&named(row,card,cardMeta))row.yearHint=filmHint(row);
+              return automatic(row)||row.yearHint===cardYear;
+            });
+            var strength=function(row){return idMatch(row,card)===1?3:row.year===cardYear?2:1;};
+            var best=films.reduce(function(n,row){return Math.max(n,strength(row));},0);
+            var tied=films.filter(function(row){return strength(row)===best;}).length>1;
+            var variant=0;
+            films.forEach(function(row){
+              if(tied||strength(row)<best){
+                row.manualOnly=true;
+                if(tied&&strength(row)===best)row.manualVariant=++variant;
+              }
+            });
+          }
           if(view&&view.refreshSeasonTabs)view.refreshSeasonTabs();
           if(!err && !responded[s.id]){successful++;responded[s.id]=true;}
           var accepted=items.filter(automatic).length,announced=items.filter(function(r){return r.announcement&&automatic(r);}).length;
@@ -3761,9 +3803,8 @@
                   // never release metadata, even for an exact title match.
                   var multiple=s.id==='us'&&pending.length>1;
                   if(multiple){
-                    var suffix='-'+cardYear+'.html';
                     pending=pending.filter(function(row){
-                      return !row.year&&named(row,card,cardMeta)&&row.href.slice(-suffix.length)===suffix;
+                      return !row.year&&named(row,card,cardMeta)&&filmHint(row)===cardYear;
                     });
                   }
                   if(pending.length===1){

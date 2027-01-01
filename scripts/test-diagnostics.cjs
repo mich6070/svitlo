@@ -148,6 +148,41 @@ for(const mode of ['web','android'])for(const scenario of ['match','wrongYear','
     a.open();
     assert.deepEqual(a.calls.filter(o=>!o.q).map(o=>o.path),scenario==='twoHints'?[]:[path]);
     assert.equal(a.$('.sv-tile').length,scenario==='match'?1:0,a.$('.sv-note').text());
+    if(scenario==='wrongYear'){
+      a.enter('.sv-btn:contains("Усі збіги")');
+      assert(a.menu.items.some(x=>x.subtitle.includes('Інший рік (2016 ≠ 2026)')));
+    }
     console.log('PASS UASerials film verification',mode,scenario);
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const scenario of ['duplicateYear','duplicateHint','uniqueId','oneYear']){
+  const item=(path,attrs='')=>'<div><a class="short-img" href="/'+path+'.html" '+attrs+'>'+
+    '<img alt="Одіссея"></a><div class="th-title">Одіссея</div><div class="th-title-oname">The Odyssey</div></div>';
+  const date=scenario==='duplicateHint'?'':'data-year="2026"';
+  const list=item('100-old','data-year="2016"')+item('101-first-2026',date)+
+    (scenario==='oneYear'?'':item('102-second-2026',date+(scenario==='uniqueId'?' data-tmdb-id="553133"':'')));
+  const a=newApp(mode,'health',o=>{
+    o.ok(o.q?list:'<video src="/demo.mp4"></video>');return true;
+  },{title:'Одіссея',original_title:'The Odyssey',release_date:'2026-07-01'});
+  const pages=()=>a.calls.filter(o=>!o.q).map(o=>o.path);
+  try{
+    a.open();
+    if(scenario==='uniqueId'||scenario==='oneYear'){
+      assert.deepEqual(pages(),[scenario==='uniqueId'?'/102-second-2026.html':'/101-first-2026.html']);
+      a.enter('.sv-source');a.pick('Інші збіги');
+      assert(a.menu.items.some(x=>x.subtitle.includes('Інший рік (2016 ≠ 2026)')));
+    }else{
+      assert.deepEqual(pages(),[]);assert.equal(a.played.length,0);
+      assert.match(a.$('.sv-note').text(),/Кілька збігів/);
+      a.enter('.sv-btn:contains("Усі збіги")');
+      const variants=a.menu.items.slice(0,2);
+      for(const x of variants){
+        assert.match(x.subtitle,/2026.*The Odyssey.*вибери картку/);
+        assert.equal(x.subtitle.includes('не підтверджено'),scenario==='duplicateHint');
+      }
+      assert.match(a.menu.items[2].subtitle,/Інший рік \(2016 ≠ 2026\)/);
+      a.pick('Варіант 2');assert.deepEqual(pages(),['/102-second-2026.html']);
+    }
+    console.log('PASS UASerials manual alternatives',mode,scenario);
   }finally{a.close();}
 }
