@@ -645,11 +645,39 @@
     var yyyy=Number(year(card.release_date||card.year)),now=new Date().getFullYear();
     return !isSeries(card)&&yyyy>=now-1&&yyyy<=now+1;
   }
+  function seasonLimit(card){
+    var n=Number(card.number_of_seasons);
+    if(n>0&&n<=999&&n===Math.floor(n))return n;
+    // A partial list of seasons does not establish the last season.
+    return 0;
+  }
+  function outsideSeasons(row,card){
+    var max=seasonLimit(card);
+    return !!max&&(+row.season>max||+row.total>max||+find(/(\d+)$/,row.range)>max);
+  }
+  // Homonyms with different originals may belong to different years.
+  // Verify the one remaining in-range candidate before trusting its title.
+  function verifySeriesYear(row,body,card){
+    var root=doc(body),link=root.querySelector('link[rel="canonical"]');
+    if(!link||!sameCanonical(link.getAttribute('href'),row.href,row.site))return false;
+    var heading=txt(root,'h1 [itemprop="name"]'),original=txt(root,'.short-header .oname');
+    if(!/серіал/i.test(txt(root,'title'))||!heading||matchTitle(heading,true)!==matchTitle(row.label,true)||
+        !original||matchTitle(original,true)!==matchTitle(row.alt,true))return false;
+    var y=metadataYear(txt(root,'.short-list a[href*="/year/"]'));
+    if(!y||y!==year(card.first_air_date||card.year))return false;
+    var ref=root.querySelector('.short-header a[data-text="imdb"]');
+    var imdb=ref&&find(/^https:\/\/(?:www\.)?imdb\.com\/title\/(tt\d{5,12})\/?$/i,ref.getAttribute('href'));
+    var ids={imdb:imdb||(row.ids||{}).imdb,tmdb:(row.ids||{}).tmdb};
+    if(idMatch({ids:ids},card)<0)return false;
+    row.ids=ids;row.year=y;row.seriesYearVerified=true;row.checkedPage=body;
+    return true;
+  }
   function conflict(r,card){
     var y=year(card.release_date||card.first_air_date||card.year),tv=isSeries(card);
     if(idMatch(r,card)<0)return 'Інший ідентифікатор';
     if(y&&r.year&&y!==r.year)return 'Інший рік';
-    if(tv&&r.site&&r.site.id==='us'&&r.alt&&card.original_name&&idMatch(r,card)!==1&&
+    if(tv&&outsideSeasons(r,card)&&idMatch(r,card)!==1)return 'Сезон поза межами картки';
+    if(tv&&!r.seriesYearVerified&&r.site&&r.site.id==='us'&&r.alt&&card.original_name&&idMatch(r,card)!==1&&
         matchTitle(r.alt,true)!==matchTitle(card.original_name,true)&&
         !named({label:r.alt},card))return 'Інша оригінальна назва';
     if((r.kind==='movie'&&tv)||(r.kind==='series'&&!tv))return 'Інший тип контенту';
@@ -3803,6 +3831,24 @@
                     return collect(index+1);
                   }
                   complete(s,err&&!all.length?err:'',all,allCached);
+                }
+                if(!err&&!checked&&s.id==='us'&&d===s.domain&&isSeries(card)&&cardYear&&seasonLimit(card)&&!all.some(exact)){
+                  var sameName=all.filter(function(row){
+                    return row.alt&&!row.announcement&&!row.year&&idMatch(row,card)===0&&
+                      matchTitle(row.label,true)===matchTitle(card.name||card.title,true)&&
+                      /^\/\d{1,12}-[a-z0-9_-]+\.html$/i.test(cardPath(row.href));
+                  });
+                  var fits=sameName.filter(function(row){return !outsideSeasons(row,card);});
+                  if(fits.length===1&&sameName.length>1&&conflict(fits[0],card)==='Інша оригінальна назва'){
+                    checked=true;
+                    var candidateSeries=fits[0];
+                    return request(candidateSeries.href,'https://'+d+'/',function(problem,html){
+                      if(closed)return;
+                      if(problem){candidateSeries.issue='Картка · '+problem;return complete(s,problem,all,false,'Картка');}
+                      try{verifySeriesYear(candidateSeries,html,card);}catch(ignore){}
+                      finishSite();
+                    });
+                  }
                 }
                 if(!err&&!checked&&view&&enabledCount>1&&s.id==='uf'&&d===s.domain&&isSeries(card)){
                   var serial=all.filter(function(row){

@@ -369,7 +369,7 @@ for(const mode of ['web','android'])for(const variant of ['dark','nocturne','mob
       {title:'Серія 1',file:media+sn+'-1.mp4'},{title:'Серія 2',file:media+sn+'-2.mp4'}]}))));
     else o.ok('file:'+JSON.stringify([{title:'Серія '+(mob?10:7),file:media+'episode.mp4'}]));
     return true;
-  },{name,original_name:original,first_air_date:mob?'2025':'2017',number_of_seasons:mob?2:3});
+  },{name,original_name:original,first_air_date:mob?'2025':variant==='nocturne'?'2026':'2017',number_of_seasons:mob?2:variant==='nocturne'?1:3});
   try{
     const {$,enter,pick,played}=app;
     if(variant==='stored')app.prefs.svitlo_beta_season_553133=1;
@@ -393,5 +393,38 @@ for(const mode of ['web','android'])for(const variant of ['dark','nocturne','mob
       assert(app.playlist.every(x=>x.season===sn));
     }
     console.log('PASS separate original names and season/episode labels',mode,variant);
+  }finally{app.close();}
+}
+
+// The local title can be correct even if Lampa's original points to
+// a different production. Check the one matching season range on its page.
+for(const mode of ['web','android'])for(const variant of ['match','wrongYear','wrongId','wrongPage']){
+  const row=(id,alt,seasons)=>'<div><a class="short-img" href="/'+id+'-show.html"><img alt="Пітьма">'+
+    '<span class="short-label short-label-level-1">'+seasons+' сезон</span></a><div class="th-title-oname">'+alt+'</div></div>';
+  const html='<title>Серіал Пітьма</title><link rel="canonical" href="https://uaserials.my/'+(variant==='wrongPage'?1:2)+'-show.html">'+
+    '<div class="short-header"><h1><span itemprop="name">Пітьма</span></h1><div class="oname">Nocturne</div>'+
+    '<a data-text="imdb" href="https://imdb.com/title/tt1234567/"></a></div>'+
+    '<div class="short-list"><a href="/year/">'+(variant==='wrongYear'?2017:2026)+'</a></div>'+
+    '<iframe src="https://hdvbua.pro/embed/2"></iframe>';
+  const app=newApp(mode,'tvSeriesYear',o=>{
+    if(o.q)o.ok(row(1,'Dark','1-3')+row(2,'Nocturne','1'));
+    else if(o.host==='uaserials.my')o.ok(html);
+    else o.ok('file:'+JSON.stringify(Array.from({length:7},(_,n)=>({title:'Серія '+(n+1),file:media+(n+1)+'.mp4'}))));
+    return true;
+  },{name:'Пітьма',original_name:'Dark',first_air_date:'2026-11-01',number_of_seasons:1,number_of_episodes:10,
+    imdb_id:variant==='wrongId'?'tt9876543':''});
+  try{
+    app.open();
+    assert.deepEqual(app.calls.filter(o=>o.host==='uaserials.my'&&!o.q).map(o=>o.path),['/2-show.html']);
+    if(variant==='match'){
+      assert.deepEqual(app.$('[data-season]').toArray().map(e=>e.dataset.season),['1']);
+      assert.equal(app.$('.sv-tile').length,7);
+      app.enter('[data-episode="7"]');app.pick('▶');
+      assert.equal(app.played[0].season,1);assert.equal(app.played[0].episode,7);
+    }else{
+      assert.equal(app.$('.sv-tile').length,0);
+      assert(!app.calls.some(o=>o.host==='hdvbua.pro'));
+    }
+    console.log('PASS homonymous series and verified year',mode,variant);
   }finally{app.close();}
 }
