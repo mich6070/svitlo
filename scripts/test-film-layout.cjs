@@ -70,6 +70,11 @@ function series(mode){
 }
 function seasonTabs(mode,lite){
   const app=newApp(mode,'tvTabs',o=>{
+    // Season 2 is backed by a catalogue range, not by TMDB alone.
+    if(o.q){
+      o.ok('<div><a class="short-img" href="/100-demo.html">'+o.q+'</a><b>2023 · 1-3 сезон</b></div>');
+      return true;
+    }
     if(o.path.endsWith('demo.html')){o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');return true;}
     if(o.path==='/embed/1'){
       o.ok('file:'+JSON.stringify([7,1,3].map(s=>({title:'Сезон '+s,folder:[1,2].map(n=>({title:'Серія '+n,file:media+s+'-'+n+'.mp4'}))}))));
@@ -204,7 +209,8 @@ for(const mode of ['web','android'])for(const lite of [false,true]){
     app.prefs.svitlo_beta_lite_mode=lite;
     app.open();
     const {$,enter,pick,played}=app;
-    assert.deepEqual($('.sv-tabs [data-season]').toArray().map(e=>e.getAttribute('data-season')),['1','2','3'],$('.sv-note').text());
+    assert.deepEqual($('.sv-tabs [data-season]').toArray().map(e=>e.getAttribute('data-season')),['1','2'],$('.sv-note').text());
+    assert.equal($('[data-season="3"]').length,0,'metadata alone must not add a tab');
     const calls=app.calls.length;
     enter('[data-season="2"]');assert.equal($('.sv-tile').length,1);
     assert.equal($('.sv-tabs [aria-selected=true]').attr('data-season'),'1');
@@ -245,7 +251,9 @@ for(const mode of ['web','android'])for(const lite of [false,true]){
         assert.equal($('.sv-tile').length,2);
         assert.match($('.sv-note').text(),/Сезон 7 не підтверджено.*Показано сезон 1/);
         assert.equal(prefs.svitlo_beta_season_553133,7);
-        enter('[data-season="7"]');assert.equal($('.sv-tile').length,2);
+        assert.equal($('[data-season="7"]').length,0,'missing stored season stays out of playable tabs');
+        enter('.sv-opts');pick('Сезони з картки');pick('Сезон 7');
+        assert.equal($('.sv-tile').length,2);
         assert.match(app.menu.title,/Сезон 7$/);
         app.menu.onBack();
         enter('[data-season="3"]');
@@ -339,5 +347,84 @@ for(const mode of ['web','android']){
     assert.equal(app.$('.sv-tile').length,1);
     assert.match(app.$('.sv-note').text(),/Список обмежено для захисту пам/);
     console.log('PASS visible bounded playlist warning',mode);
+  }finally{app.close();}
+}
+
+// Separate badges, localized homonyms and aggregate/individual season pages.
+for(const mode of ['web','android'])for(const variant of ['dark','nocturne','mob','stored','denied']){
+  const mob=['mob','stored','denied'].includes(variant);
+  const name=mob?'Земля Гангстерів':'Пітьма';
+  const original=mob?'MobLand':variant==='nocturne'?'Nocturne':'Dark';
+  const row=(n,label,alt,s,ep)=>'<div class="short-cols"><a class="short-img" href="/'+n+'-show.html">'+
+    '<img alt="'+label+'"><div class="short-label short-label-level-1">'+s+' сезон</div>'+
+    (ep?'<div class="short-label short-label-level-2">'+ep+' серія з 10</div>':'')+
+    '</a><div class="th-title">'+label+'</div><div class="th-title-oname">'+alt+'</div></div>';
+  const result=mob?row(2,'Гангстерленд 2',original,'2',10)+row(1,'Гангстерленд',original,'1-2',10):
+    row(2,name,'Nocturne','1',7)+row(1,name,'Dark','1-3',0);
+  const app=newApp(mode,'tvBadges',o=>{
+    if(o.q)o.ok(result);
+    else if(o.host==='uaserials.my')o.ok('<iframe src="https://hdvbua.pro/embed/'+o.path[1]+'"></iframe>');
+    else if(mob&&o.path==='/embed/1')o.fail(variant==='denied'?403:404);
+    else if(variant==='dark')o.ok('file:'+JSON.stringify([1,2,3].map(sn=>({title:'Сезон '+sn,folder:[
+      {title:'Серія 1',file:media+sn+'-1.mp4'},{title:'Серія 2',file:media+sn+'-2.mp4'}]}))));
+    else o.ok('file:'+JSON.stringify([{title:'Серія '+(mob?10:7),file:media+'episode.mp4'}]));
+    return true;
+  },{name,original_name:original,first_air_date:mob?'2025':variant==='nocturne'?'2026':'2017',number_of_seasons:mob?2:variant==='nocturne'?1:3});
+  try{
+    const {$,enter,pick,played}=app;
+    if(variant==='stored')app.prefs.svitlo_beta_season_553133=1;
+    app.open();
+    const pages=app.calls.filter(o=>!o.q&&o.host==='uaserials.my').map(o=>o.path);
+    assert.deepEqual(pages,variant==='mob'?['/1-show.html','/2-show.html']:variant==='nocturne'?['/2-show.html']:['/1-show.html']);
+    if(['denied','stored'].includes(variant)){
+      assert.equal($('.sv-tile').length,0);
+      assert.match($('.sv-note').text(),variant==='denied'?/403/:/404/);
+    }else{
+      const sn=mob?2:variant==='dark'?3:1;
+      const ep=mob?10:variant==='dark'?2:7;
+      assert.deepEqual($('[data-season]').toArray().map(el=>Number(el.dataset.season)),variant==='dark'?[1,2,3]:[sn]);
+      if(variant==='dark'){
+        enter('.sv-source');pick('Інші збіги');
+        assert(app.menu.items.some(x=>x.subtitle.includes('Nocturne')&&x.subtitle.includes('Інша оригінальна назва')));
+        app.menu.onBack();app.menu.onBack();enter('[data-season="3"]');
+      }
+      enter('[data-episode="'+ep+'"]');pick('▶');
+      assert.equal(played[0].season,sn);assert.equal(played[0].episode,ep);
+      assert(app.playlist.every(x=>x.season===sn));
+    }
+    console.log('PASS separate original names and season/episode labels',mode,variant);
+  }finally{app.close();}
+}
+
+// The local title can be correct even if Lampa's original points to
+// a different production. Check the one matching season range on its page.
+for(const mode of ['web','android'])for(const variant of ['match','wrongYear','wrongId','wrongPage']){
+  const row=(id,alt,seasons)=>'<div><a class="short-img" href="/'+id+'-show.html"><img alt="Пітьма">'+
+    '<span class="short-label short-label-level-1">'+seasons+' сезон</span></a><div class="th-title-oname">'+alt+'</div></div>';
+  const html='<title>Серіал Пітьма</title><link rel="canonical" href="https://uaserials.my/'+(variant==='wrongPage'?1:2)+'-show.html">'+
+    '<div class="short-header"><h1><span itemprop="name">Пітьма</span></h1><div class="oname">Nocturne</div>'+
+    '<a data-text="imdb" href="https://imdb.com/title/tt1234567/"></a></div>'+
+    '<div class="short-list"><a href="/year/">'+(variant==='wrongYear'?2017:2026)+'</a></div>'+
+    '<iframe src="https://hdvbua.pro/embed/2"></iframe>';
+  const app=newApp(mode,'tvSeriesYear',o=>{
+    if(o.q)o.ok(row(1,'Dark','1-3')+row(2,'Nocturne','1'));
+    else if(o.host==='uaserials.my')o.ok(html);
+    else o.ok('file:'+JSON.stringify(Array.from({length:7},(_,n)=>({title:'Серія '+(n+1),file:media+(n+1)+'.mp4'}))));
+    return true;
+  },{name:'Пітьма',original_name:'Dark',first_air_date:'2026-11-01',number_of_seasons:1,number_of_episodes:10,
+    imdb_id:variant==='wrongId'?'tt9876543':''});
+  try{
+    app.open();
+    assert.deepEqual(app.calls.filter(o=>o.host==='uaserials.my'&&!o.q).map(o=>o.path),['/2-show.html']);
+    if(variant==='match'){
+      assert.deepEqual(app.$('[data-season]').toArray().map(e=>e.dataset.season),['1']);
+      assert.equal(app.$('.sv-tile').length,7);
+      app.enter('[data-episode="7"]');app.pick('▶');
+      assert.equal(app.played[0].season,1);assert.equal(app.played[0].episode,7);
+    }else{
+      assert.equal(app.$('.sv-tile').length,0);
+      assert(!app.calls.some(o=>o.host==='hdvbua.pro'));
+    }
+    console.log('PASS homonymous series and verified year',mode,variant);
   }finally{app.close();}
 }
