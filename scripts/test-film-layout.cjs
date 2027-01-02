@@ -398,10 +398,10 @@ for(const mode of ['web','android'])for(const variant of ['dark','nocturne','mob
 
 // The local title can be correct even if Lampa's original points to
 // a different production. Check the one matching season range on its page.
-for(const mode of ['web','android'])for(const variant of ['match','wrongYear','wrongId','wrongPage']){
+for(const mode of ['web','android'])for(const variant of ['match','wrongYear','wrongId','wrongPage','wrongRange']){
   const row=(id,alt,seasons)=>'<div><a class="short-img" href="/'+id+'-show.html"><img alt="Пітьма">'+
     '<span class="short-label short-label-level-1">'+seasons+' сезон</span></a><div class="th-title-oname">'+alt+'</div></div>';
-  const html='<title>Серіал Пітьма</title><link rel="canonical" href="https://uaserials.my/'+(variant==='wrongPage'?1:2)+'-show.html">'+
+  const html='<title>Серіал Пітьма'+(variant==='wrongRange'?' 1-3 сезон':'')+'</title><link rel="canonical" href="https://uaserials.my/'+(variant==='wrongPage'?1:2)+'-show.html">'+
     '<div class="short-header"><h1><span itemprop="name">Пітьма</span></h1><div class="oname">Nocturne</div>'+
     '<a data-text="imdb" href="https://imdb.com/title/tt1234567/"></a></div>'+
     '<div class="short-list"><a href="/year/">'+(variant==='wrongYear'?2017:2026)+'</a></div>'+
@@ -426,5 +426,44 @@ for(const mode of ['web','android'])for(const variant of ['match','wrongYear','w
       assert(!app.calls.some(o=>o.host==='hdvbua.pro'));
     }
     console.log('PASS homonymous series and verified year',mode,variant);
+  }finally{app.close();}
+}
+
+for(const mode of ['web','android'])for(const variant of ['total','range','path','overLimit']){
+  const list='<div><a class="short-img" href="/100-'+(variant==='path'?'season-2':'demo')+'.html" data-year="2025" '+
+    (variant==='range'?'':'data-seasons="2"')+'><img alt="Земля Гангстерів">'+
+    (variant==='range'?'<span class="short-label">1–2 сезон</span>':'')+'</a><div class="th-title-oname">MobLand</div></div>';
+  const app=newApp(mode,'tvCount',o=>{
+    if(o.q)o.ok(list);
+    else if(o.host==='uaserials.my')o.ok('<iframe src="https://hdvbua.pro/embed/1"></iframe>');
+    else o.ok('file:'+JSON.stringify((variant==='overLimit'?[2,7]:[2]).map(sn=>({
+      title:(variant==='path'?'':'S0'+sn+' ')+'Серія 1',file:media+sn+'.mp4'
+    }))));
+    return true;
+  },{name:'Земля Гангстерів',original_name:'MobLand',first_air_date:'2025',number_of_seasons:2});
+  try{
+    app.open();
+    assert.deepEqual(app.$('[data-season]').toArray().map(e=>e.dataset.season),['2'],app.$('.sv-note').text());
+    app.enter('.sv-tile');app.pick('▶');
+    assert.equal(app.played[0].season,2);
+    assert.equal(app.played[0].url,media+'2.mp4');
+    console.log('PASS no manufactured season 1 or out-of-range season',mode,variant);
+  }finally{app.close();}
+}
+for(const mode of ['web','android']){
+  const app=newApp(mode,'ufLazy',o=>{
+    if(o.q)return;
+    if(o.path==='/serials/demo/')o.ok('<a href="/serials/demo/sezon-1/">1</a><a href="/serials/demo/season-2-episode-1/">1</a>');
+    else o.ok('<a href="/serials/demo/season-1-episode-3/">3</a>');
+    return true;
+  },{number_of_seasons:2});
+  try{
+    app.open();
+    assert.equal(app.$('[aria-selected=true]').attr('data-season'),'2');
+    assert.equal(app.$('.sv-tile').length,1);
+    assert(!app.calls.some(o=>o.path.endsWith('/sezon-1/')));
+    app.enter('[data-season="1"]');
+    assert.equal(app.$('.sv-tile').attr('data-episode'),'3');
+    console.log('PASS lazy season one stays selectable without blank initial grid',mode);
   }finally{app.close();}
 }

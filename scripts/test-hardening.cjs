@@ -430,6 +430,36 @@ check('cleanup exception cannot strand pending requests',()=>{
     });
     stop();stop();for(const ok of late)ok('<p>late</p>');
     assert.equal(cancelled.length,2);assert.equal(cleanups,1);assert.equal(callbacks,0);assert.equal(f.timers.size,0);
+    for(const limit of [2,3]){
+      late.length=0;f.prefs.svitlo_beta_lite_mode=limit===2;
+      const run=(n,fn)=>f.w.audit.busy('test',()=>{},request=>{
+        for(let i=0;i<n;i++)request('https://example.org/'+i,'',fn);
+      });
+      const one=run(limit,()=>{}),two=run(2,()=>assert.fail('cancelled queue'));
+      assert.equal(late.length,limit);two();
+      let handled=0;
+      const three=run(1,()=>handled++);
+      assert.equal(late.length,limit);
+      late[0]('ok');late[0]('late');
+      assert.equal(late.length,limit+1);
+      one();late[limit]('ok');three();
+      assert.equal(handled,1);assert.equal(f.timers.size,0);
+    }
+    delete f.w.AndroidJS;
+    const calls=[];
+    f.w.XMLHttpRequest=function(){
+      this.open=(_,u)=>this.url=u;this.send=()=>calls.push(this);this.abort=()=>this.aborted=true;
+    };
+    const results=[];
+    const close=f.w.audit.busy('test',()=>{},request=>{
+      for(let i=0;i<3;i++)request('https://uaserials.my/'+i+'-demo.html','',(err,body)=>results.push([err,body]));
+    });
+    calls[0].onprogress({loaded:3500001});assert(calls[0].aborted);
+    for(const [i,x] of calls.entries()){
+      x.status=200;x.responseText='ok';x.responseURL=i===1?'https://foreign.example.org/a':x.url;x.onload();
+    }
+    close();
+    assert.deepEqual(results,[['Завелика відповідь',''],['Неприпустиме перенаправлення',''],['','ok']]);
   }finally{f.close();}
 });
 check('dropping a pending next item releases waiter before cancellation',()=>{
@@ -535,6 +565,19 @@ check('quality metadata preserves actual heights',()=>{
       assert.equal(a.qualityClass(label),tier,label);
     }
     assert.equal(a.qualityLabel(2160),'4K');
+    const scan=t=>a.inspectHls('','#EXTM3U\n'+t,'https://media.example.org/master.m3u8');
+    for(const invalid of ['#EXT-X-VERSION:3','#EXTINF:6,','#EXT-X-STREAM-INF:BANDWIDTH=500',
+      '#EXT-X-STREAM-INF:BANDWIDTH=500\nhttp://media.example.org/m.m3u8',
+      '#EXTINF:6,\nhttps://127.0.0.1/x.ts','#EXTINF:6,\n../seg.ts\n#EXTINF:1,',
+      '#EXT-X-MEDIA:TYPE=AUDIO,URI="http://audio.example.org/a"\n#EXT-X-STREAM-INF:BANDWIDTH=10\nmain',
+      '#EXT-X-STREAM-INF:BANDWIDTH=500\nchild\n'.repeat(129),'#'.repeat(8193)+'\n#EXTINF:6,\nseg.ts',
+      '#\n'.repeat(32768)+'#EXTINF:6,\nseg.ts'])assert.match(scan(invalid).issue,/Недійсний/);
+    assert(!scan('#EXTINF:6.0,\nsegment.ts\n#EXT-X-ENDLIST').issue);
+    assert(!scan('#EXT-X-STREAM-INF:BANDWIDTH=1200\nvariant?id=7').issue);
+    for(const type of ['AUDIO','SUBTITLES']){
+      const result=scan('#EXT-X-MEDIA:TYPE='+type+',URI="track.m3u8"\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nvideo.m3u8');
+      assert(!result.issue);assert.equal(Object.keys(result.formats).length,0);
+    }
     const hls=a.inspectHls('','#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=3840x1600\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x800\nmid.m3u8','https://example.org/master.m3u8');
     assert.deepEqual(Object.keys(hls.formats).sort(),['1600p','800p']);
     assert.equal(a.topFormat(hls.formats,hls.sizes),'4K');

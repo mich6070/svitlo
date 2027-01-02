@@ -186,3 +186,52 @@ for(const mode of ['web','android'])for(const scenario of ['duplicateYear','dupl
     console.log('PASS UASerials manual alternatives',mode,scenario);
   }finally{a.close();}
 }
+
+for(const [status,body,reason] of [
+  [403,'Catalogue HTTP 403','gateway_403'],[403,'Access limited','gateway_403'],
+  [500,'Catalogue HTTP 500','gateway_500'],[503,'Catalogue HTTP 503','gateway_503'],
+  [200,'<title>Access denied</title>','gateway_blocked']
+]){
+  const a=newApp('web','health',o=>{
+    o.net.responseText=body;
+    if(status===200)o.ok(body);else o.fail(status);
+    return true;
+  });
+  try{
+    a.prefs.svitlo_beta_gateway_host='custom.example.org';
+    a.open();openDiagnostics(a);a.pick('Перевірити каталоги');
+    assert.match(checkRow(a,'UASerials'),new RegExp(reason+'.*Відмов 0.*Шлюз '+(status===500?2:1)));
+    console.log('PASS custom route does not assert upstream identity',status,reason);
+  }finally{a.close();}
+}
+for(const mode of ['web','android']){
+  const a=newApp(mode,'health',o=>{
+    if(o.q)return;
+    if(o.host==='ashdi.vip')o.fail(403);
+    else o.ok('<iframe src="https://ashdi.vip/vod/1"></iframe>');
+    return true;
+  });
+  try{
+    a.open();openDiagnostics(a);
+    assert.match(checkRow(a,'UASerials'),new RegExp('403.*player_error.*'+(mode==='web'?'gateway_403':'origin_blocked')));
+    assert(!checkRow(a,'UASerials').includes('Пауза'));
+    console.log('PASS Ashdi stage and transport',mode);
+  }finally{a.close();}
+}
+for(const mode of ['web','android'])for(const which of ['list','page','datedPage']){
+  const alt=which==='list'?'Other':'The Odyssey';
+  const list='<div><a class="short-img" href="/11-demo.html" '+(which==='page'?'':'data-year="2026"')+'>'+
+    '<img alt="Одіссея"></a><div class="th-title-oname">'+alt+'</div></div>';
+  const detail='<link rel="canonical" href="https://uaserials.my/11-demo.html"><h1><span itemprop="name">Одіссея</span></h1>'+
+    '<div class="short-header"><div class="oname">Other</div></div><div class="short-list"><a href="/year/2026/">2026</a></div>'+
+    '<iframe src="https://hdvbua.pro/embed/1"></iframe>';
+  const a=newApp(mode,'health',o=>{o.ok(o.q?list:detail);return true;},
+    {title:'Одіссея',original_title:'The Odyssey',release_date:'2026'});
+  try{
+    a.open();
+    assert.equal(a.calls.filter(o=>!o.q).length,which==='list'?0:1);
+    assert(!a.calls.some(o=>o.host==='hdvbua.pro'));
+    assert.equal(a.$('.sv-tile').length,0);
+    console.log('PASS single film conflicting original',mode,which);
+  }finally{a.close();}
+}
