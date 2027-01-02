@@ -1,10 +1,10 @@
-/* Світло UA β 2.9.0-beta.38 – незалежний мультиплагін для Lampa / Android TV.
+/* Світло UA β 2.9.0-beta.39 – незалежний мультиплагін для Lampa / Android TV.
  * MIT License. Copyright (c) 2026 Svitlo UA contributors.
  * Only public HTML and plain media metadata. Never execute source scripts.
  */
 (function (w) {
   'use strict';
-  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.38';
+  var Lampa, $, tries = 0, started = false, prefix = 'svitlo_beta_', version = '2.9.0-beta.39';
   // An earlier installation can win the race when two URLs are enabled.
   if (w.svitloUaBetaBoot) {
     if(w.svitloUaBetaBuild!==version && !w.svitloUaBetaWarned && w.Lampa && w.Lampa.Noty && w.Lampa.Noty.show){
@@ -252,6 +252,12 @@
   function catalogueFacts(row,info,el){
     var attr=function(k){return el&&el.getAttribute(k)||'';};
     var text=clean((info||'')+' '+row.label).replace(/[–—−]/g,'-');
+    // UASerials puts the season and episode in adjacent badges. Do not
+    // interpret "1 сезон" + "7 серія" as a combined "сезон 7".
+    if(row.site.id==='us'&&el){
+      var badge=txt(el,'.short-label-level-1')||txt(el,'.short-label');
+      if(/(?:сезон|season)/i.test(badge))text=badge.replace(/[–—−]/g,'-');
+    }
     var range=/(?:^|\D)(\d{1,3})\s*-\s*(\d{1,3})\s*(?:сезон|season)/i.exec(text)||
       /(?:сезон[иы]?|seasons?)\s*[:№]?\s*(\d{1,3})\s*-\s*(\d{1,3})(?!\d)/i.exec(text);
     var total=attr('data-season-count')||attr('data-seasons')||
@@ -413,6 +419,12 @@
       });
       if(s.id==='en'&&par&&par.querySelector)facts.push(txt(par,'.label_quel-hd,.label_quel'));
       var alt=par && par.querySelector ? txt(par,'.th-title-oname,.short_subtitle') : '';
+      // Read the original only from this card, never the first sibling
+      // result in a shared list. A generic subtitle may hold other facts.
+      if(s.id==='us'&&par&&par.querySelector('.th-title-oname')){
+        var boxUs=a.closest&&a.closest('.short-item,.short-cols')||par;
+        alt=boxUs&&boxUs.querySelectorAll('a.short-img').length<=1?txt(boxUs,'.th-title-oname'):'';
+      }
       if(s.id==='uf'&&a.classList.contains('vi-img')&&img)alt=clean(img.getAttribute('alt'));
       var explicit=a.getAttribute('data-year')||txt(a,'[itemprop="datePublished"],.item__year,.th-year,.year');
       var dateInfo=explicit||withoutTitles(info,[label,alt]),yr=metadataYear(dateInfo);
@@ -539,6 +551,8 @@
   // Short S07 and flat S07E03 labels are explicit; bare numbers are not.
   function seasonNo(label){
     var text=clean(label);
+    var pair=find(/(?:^|\s)(\d{1,3})\s*(?:сезон|season)\s+\d{1,4}\s*(?:серія|серия|епізод|episode)/i,text);
+    if(pair)return Number(pair);
     return Number(find(/(?:^|[\s[(·:])(?:сезон|season)\s*[:№#._\-‑–—]?\s*(\d{1,3})(?!\d)/i,text)||
       find(/(?:^|[\s[(·:])(\d{1,3})(?:\s*[-‑–—]?\s*(?:ий|ій|й))?\s*[-‑–—._]?\s*(?:сезон|season)(?=$|[\s\])·:–—._-])/i,text)||
       find(/^s(\d{1,3})(?=$|e\d{1,4}(?:$|[\s:·–—.-])|[\s:·–—.-])/i,text))||0;
@@ -635,6 +649,9 @@
     var y=year(card.release_date||card.first_air_date||card.year),tv=isSeries(card);
     if(idMatch(r,card)<0)return 'Інший ідентифікатор';
     if(y&&r.year&&y!==r.year)return 'Інший рік';
+    if(tv&&r.site&&r.site.id==='us'&&r.alt&&card.original_name&&idMatch(r,card)!==1&&
+        matchTitle(r.alt,true)!==matchTitle(card.original_name,true)&&
+        !named({label:r.alt},card))return 'Інша оригінальна назва';
     if((r.kind==='movie'&&tv)||(r.kind==='series'&&!tv))return 'Інший тип контенту';
     if(!tv&&(r.season||r.range||r.total||/\/(serialy|serials|seriesss|tv-series|series|multserialy|tv-shows)\//i.test(r.href)))return 'У каталозі серіал';
     if(tv&&!r.season&&!r.range&&!r.total&&/\/(films|filmy|movies)\//i.test(r.href))return 'У каталозі фільм';
@@ -2411,6 +2428,14 @@
           choicesForTitle(card,'');chosen=null;notify('Вибір для цієї картки видалено');restore();
         }));
         if(collectionAllowed(card))opts.push(entry('Фільмова колекція',coll?coll.results.length+' част.':collMessage||'Перевірити метадані TMDB',function(){restore();openCollection();}));
+        if(series&&self.chooseSeason){
+          var missing=Object.keys(cardSeasons).filter(function(k){return !hasSeason(k);}).sort(numbered);
+          if(missing.length)opts.push(entry('Сезони з картки','Наявність серій не підтверджено',function(){
+            menu('Сезони з картки',missing.map(function(k){
+              return entry('Сезон '+k,'Перевірити джерела',function(){self.chooseSeason(+k);});
+            }),restore);
+          }));
+        }
         if(self.edit)opts.push(entry('Змінити запит','Пошук за іншою назвою',self.edit));
         if(href)opts.push(entry('Відкрити сайт',domain(href),function(){restore();openPage(href);}));
         menu('Ще',opts,restore);
@@ -2559,10 +2584,7 @@
       var known={};
       Object.keys(groups).forEach(function(k){known[k]=true;});
       if(extEnabled())Object.keys(external).forEach(function(k){known[k]=true;});
-      if(series){
-        Object.keys(cardSeasons).forEach(function(k){known[k]=true;});
-        if(self.catalogueSeasons)Object.keys(self.catalogueSeasons()).forEach(function(k){known[k]=true;});
-      }
+      if(series&&self.catalogueSeasons)Object.keys(self.catalogueSeasons(page)).forEach(function(k){known[k]=true;});
       return Object.keys(known).sort(numbered);
     }
     this.refreshSeasonTabs=function(){
@@ -3270,12 +3292,17 @@
       return 'Точних збігів '+accepted+' з '+items.length+(shown.length?' · '+shown.join(' / '):'');
     }
     function relevant(r){return isOn(r.site.id,r.site.initial)&&(r.score>0||idMatch(r,card)>0||r.indexed||r.guide);}
+    function seriesCandidate(r){
+      // rank() already caps conflicting rows below 75. Avoid parsing the
+      // title set again for every tab and every background response.
+      return r.score>=75&&!r.announcement&&isOn(r.site.id,r.site.initial);
+    }
     function order(){
       var prior=choicesForTitle(card),preferred=get('last',''),tv=isSeries(card),coverage={};
       // Merge separate season cards for the same matching series and provider.
       // The user's requested season filters the row, not the provider's total.
       if(tv)results.forEach(function(r){
-        if(r.score<75||!isOn(r.site.id,r.site.initial))return;
+        if(!seriesCandidate(r))return;
         var info=coverage[r.site.id]||(coverage[r.site.id]={numbers:{},total:0});
         Object.keys(seasonNumbers(r)).forEach(function(n){info.numbers[n]=true;});
         info.total=Math.max(info.total,r.total||0);
@@ -3283,6 +3310,15 @@
       results.forEach(function(r){
         var info=coverage[r.site.id];
         r.seasonCount=info&&r.score>=75?Math.max(info.total,Object.keys(info.numbers).length):0;
+        if(tv){
+          // Rank identity before coverage, then the row's own seasons.
+          // A single-season row must not inherit all seasons of its siblings.
+          r.identity=idMatch(r,card)===1?2:
+            (cardYear&&r.year===cardYear||card.original_name&&r.alt&&matchTitle(r.alt,true)===matchTitle(card.original_name,true)?1:0);
+          var own=seasonNumbers(r);
+          r.ownCount=Math.max(r.total||0,Object.keys(own).length);
+          r.preferredSeason=!!(target.season?+r.season===+target.season:own[1]||r.total);
+        }
         r.eligible=automatic(r);
         var key=r.site.id,facts=r.nativeInfo||r;
         r.failed=!!(r.issue||history[key]||r.announcement);
@@ -3295,7 +3331,8 @@
         if(!a.eligible)return Number(!!b.manualVariant)-Number(!!a.manualVariant)||b.score-a.score||a.site.order-b.site.order;
         var usable=Number(!!a.announcement)-Number(!!b.announcement)||Number(a.failed)-Number(b.failed)||Number(a.site.id==='fm')-Number(b.site.id==='fm')||Number(!!a.guide)-Number(!!b.guide);
         if(usable)return usable;
-        var rank=tv?b.seasonCount-a.seasonCount:
+        var rank=tv?b.identity-a.identity||b.seasonCount-a.seasonCount||
+          Number(b.preferredSeason)-Number(a.preferredSeason)||b.ownCount-a.ownCount:
           Number(!!b.nativeInfo)-Number(!!a.nativeInfo)||
           (!a.nativeInfo&&Number(!!b.verified)-Number(!!a.verified))||betterMedia(a.media,b.media);
         return rank||b.priority-a.priority||a.site.order-b.site.order||Number(a.season||0)-Number(b.season||0);
@@ -3491,7 +3528,7 @@
           if(r.media.height)details.push(qualityLabel(r.media.classHeight||r.media.height));
         }
         if(r.yearHint)details.push(r.yearHint+' (не підтверджено)');
-        if(r.site.id==='us'&&!isSeries(card)&&r.alt&&norm(r.alt)!==norm(r.label))details.push(r.alt.slice(0,48));
+        if(r.site.id==='us'&&r.alt&&norm(r.alt)!==norm(r.label))details.push(r.alt.slice(0,48));
         if(r.announcement)details.push('Анонс · відео не підтверджено');
         if(r.guide)details.push('Список серій');
         if(r.filmChoices)details.push('Варіанти фільму · '+r.filmChoices.length);
@@ -3971,6 +4008,24 @@
         progressState[r.site.id]=r.issue+(shared||stage==='плеєр'?' · player_error':'');
         if(probe)return probe.done();
         if(auto && view && isOn('reserve',true)){
+          // A provider may publish both an aggregate and a dedicated season.
+          // Try one distinct sibling on a missing player, never on a denial.
+          if(isSeries(card)&&r.site.id==='us'&&stage==='плеєр'&&code==='HTTP 404'&&
+              !shared&&!r.siblingAttempt&&r.alt&&card.original_name&&
+              matchTitle(r.alt,true)===matchTitle(card.original_name,true)){
+            var requestedSeason=Number(target.season)||Number(get('season_'+card.id,0))||Number(r.season);
+            var siblings=results.filter(function(v){
+              if(v===r||v.site.id!=='us'||v.issue||!v.alt||!seriesCandidate(v)||!automatic(v)||
+                  matchTitle(v.alt,true)!==matchTitle(r.alt,true))return false;
+              var available=seasonNumbers(v);
+              return requestedSeason?!!available[requestedSeason]:!!(v.season&&seasonNumbers(r)[+v.season]);
+            });
+            if(siblings.length===1){
+              var sibling=siblings[0];
+              sibling.siblingAttempt=true;last=sibling.href;
+              return loadItem(sibling,true);
+            }
+          }
           if(webPlayerAllowed()&&alternative && (!savedEmbed||choicesForTitle(card).site===r.site.id)){
             savedEmbed=function(){return failed(msg);};
           }
@@ -4521,11 +4576,11 @@
     if(view){
       view.choose=show;view.edit=edit;view.retry=search;
       view.episodeReplacement=episodeReplacement;
-      view.catalogueSeasons=function(){
+      view.catalogueSeasons=function(current){
         var numbers={};
-        if(!isSeries(card))return numbers;
+        if(!isSeries(card)||current&&!seriesCandidate(current))return numbers;
         results.forEach(function(r){
-          if(r.score<75||r.announcement||!isOn(r.site.id,r.site.initial)||!trusted(r,card,cardMeta))return;
+          if(!seriesCandidate(r)||r.issue)return;
           Object.keys(seasonNumbers(r)).forEach(function(k){if(+k<=999)numbers[k]=true;});
           if(r.total>0&&r.total<=100)for(var i=1;i<=r.total;i++)numbers[i]=true;
         });
@@ -4534,9 +4589,7 @@
       view.seasonTarget=function(sn){target.season=sn;target.episode=0;};
       view.chooseSeason=function(sn){
         order();
-        var rows=results.filter(function(r){
-          return r.score>=75&&!r.announcement&&isOn(r.site.id,r.site.initial)&&trusted(r,card,cardMeta);
-        }).filter(function(r){
+        var rows=results.filter(seriesCandidate).filter(function(r){
           var known=seasonNumbers(r);
           return !!known[sn]||r.total>=sn||(!Object.keys(known).length&&!r.total);
         }).slice(0,24).map(function(r){
